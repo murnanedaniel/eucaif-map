@@ -1,11 +1,11 @@
 import config from './config.js'
 import {session,sessionKey} from './auth.js'
-import {api,button,route,empty,link} from './ui.js'
+import {api,action,button,route,empty,link} from './ui.js'
 import {gate} from './gate.js'
 import {scene} from './scene.js'
 import {library,updateList} from './library.js'
 import {people,questions,conference} from './directory.js'
-import {person,suppressed} from './person.js'
+import {person,suppressed,claim} from './person.js'
 import {paper,fact,comparison} from './evidence.js'
 import {question,about} from './discussion.js'
 import {intent} from './intents.js'
@@ -37,7 +37,7 @@ async function start(){
   a.highlight=map.highlight
   updateList()
   const owner=me&&a.person[me.id]
-  $('#owner').append(me?.hidden?link('#/hidden','My hidden profile'):owner?route('person',me.id,me.claimed?owner.name:'Claim your profile'):link('#/people','Find yourself'))
+  $('#owner').append(me?.hidden?link('#/hidden','My hidden profile'):owner?me.claimed?route('person',me.id,owner.name):action('Claim your profile',()=>claim(me.id)):link('#/people','Find yourself'))
   $('#counts').textContent=a.people.length+' researchers · '+a.papers.length.toLocaleString('en-GB')+' works'
   let factIndex=0,version=0,state={},current,selection
   function next(){

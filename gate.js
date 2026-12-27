@@ -16,11 +16,17 @@ export async function gate(root,kind,id){
   document.body.classList.add('gated')
   backdrop().catch(()=>{})
   if(kind==='enter'){
-    root.replaceChildren(action('Open the map',async()=>{
-      await verify(id)
-      history.replaceState(null,'',location.pathname+location.search)
-      location.reload()
-    },'primary'))
+    // Links work once. A mail scanner may have opened this one first, so failure leads to a new link.
+    root.replaceChildren(empty('Signing in…'))
+    try{await verify(id)}
+    catch(error){
+      if(!(error.status<500)) return root.replaceChildren(empty(error.message),button('Try again',()=>location.reload()))
+      history.replaceState(null,'','#/')
+      signIn(root)
+      return root.prepend(h('p','This link has already been used or has expired. Ask for a new one.'))
+    }
+    history.replaceState(null,'','#/')
+    location.reload()
   }else if(kind==='i'){
     const path='/invite/'+encodeURIComponent(id)
     const p=await api(path)
@@ -38,20 +44,21 @@ export async function gate(root,kind,id){
       }),
       ...(p.recent.length?[h('section',h('h2','Recent papers'),p.recent.map(t=>h('article',t.replaceAll(' -- ',' – ')))),
         h('section',h('h2','Mapped works by year'),timeline(p.by_year))]:[]))
-  }else{
-    const email=el('input',{type:'email',required:true,autocomplete:'email'})
-    const password=el('input',{type:'password',required:true,autocomplete:'current-password'})
-    function login(link){
-      root.replaceChildren(form(async()=>{
-        if(link){
-          await api('/login-link','POST',{email:email.value.trim()})
-          return 'If we know this address, a link is on its way.'
-        }
-        await loginWithPassword(email.value.trim(),password.value)
-        location.reload()
-      },field('Email',email),!link&&field('Password',password),submit(link?'Email me a link':'Sign in')))
-      if(config.links) root.append(button(link?'Use a password':'Use an email link',()=>login(!link)))
-    }
-    login(config.links)
+  }else signIn(root)
+}
+function signIn(root){
+  const email=el('input',{type:'email',required:true,autocomplete:'email'})
+  const password=el('input',{type:'password',required:true,autocomplete:'current-password'})
+  function login(link){
+    root.replaceChildren(form(async()=>{
+      if(link){
+        await api('/login-link','POST',{email:email.value.trim()})
+        return 'If we know this address, a link is on its way.'
+      }
+      await loginWithPassword(email.value.trim(),password.value)
+      location.reload()
+    },field('Email',email),!link&&field('Password',password),submit(link?'Email me a link':'Sign in')))
+    if(config.links) root.append(button(link?'Use a password':'Use an email link',()=>login(!link)))
   }
+  login(config.links)
 }

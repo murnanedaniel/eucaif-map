@@ -164,3 +164,5 @@ dialog>button{text-decoration:underline}
   .matrix td a{min-width:32px;line-height:44px}
   .compact{display:list-item;line-height:44px}
 }
+#owner .action{margin:0}
+#owner .action button{border:0;padding:0;text-decoration:underline;text-decoration-color:var(--secondary)}

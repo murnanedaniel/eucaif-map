@@ -20,10 +20,8 @@ async function post(path,body,access){
   } catch {throw new Error(unavailable)}
   const data=await response.json().catch(()=>null)
   if(response.ok) return data
-  if(path==='otp' && response.status===422 &&
-      (data?.error_code==='otp_disabled'||data?.code==='otp_disabled'||/signups not allowed/i.test(data?.msg||data?.message||''))) return
   const message=response.status===429?'Too many attempts. Wait a minute and try again.':
-    response.status>=500?unavailable:path==='verify'?'Check the code or request a new one.':
+    response.status>=500?unavailable:path==='verify'?'Request a new sign-in link.':
       path==='token?grant_type=password'?'Wrong email or password.':'Login failed. Please try again.'
   throw Object.assign(new Error(message),{status:response.status})
 }
@@ -38,9 +36,12 @@ function clear(){
   localStorage.removeItem(sessionKey)
   window.dispatchEvent(new Event('signedout'))
 }
-export const sendCode=email=>post('otp',{email,create_user:false})
-export async function verify(email,token){
-  save(await post('verify',{type:'email',email,token}))
+export async function verify(token_hash){
+  try { save(await post('verify',{type:'email',token_hash})) }
+  catch(error){
+    if(![400,401,403,422].includes(error.status)) throw error
+    save(await post('verify',{type:'magiclink',token_hash}))
+  }
 }
 
 export async function loginWithPassword(email,password){
@@ -71,6 +72,10 @@ export async function accessToken(rejected){
   return refreshing
 }
 
+export function sealedKeys(){
+  return Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k?.startsWith("eucaif.sealed."))
+}
+
 export function logout(){
   return locked(async()=>{
     const current=session()
@@ -78,6 +83,9 @@ export function logout(){
       if(current) await post('logout?scope=local',undefined,current.access_token)
     } catch {
       // Local logout must also work offline.
-    } finally {clear()}
+    } finally {
+      for(const k of [...sealedKeys(),"eucaif.key","eucaif.list"]) localStorage.removeItem(k)
+      clear()
+    }
   })
 }

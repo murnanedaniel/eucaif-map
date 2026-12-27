@@ -3,24 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://eucaif-map.onrender.com https://zyqcmwykwxnrtmmjvjlx.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://eucaif-map.onrender.com https://zyqcmwykwxnrtmmjvjlx.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>EuCAIF community map</title>
+<title>EuCAIF map</title>
 <link rel="stylesheet" href="./fonts/fonts.css">
 <link rel="stylesheet" href="./style.css">
 <script type="module" src="./main.js"></script>
 </head>
 <body>
-<header hidden>
-<a class="brand" href="#/">EuCAIF community map <small>Prototype</small></a>
-<button id="menu" aria-expanded="false" aria-controls="nav">Menu</button>
-<nav id="nav" aria-label="Main">
-<a href="#/">Map</a><a href="#/questions">Questions</a><a href="#/intents">Intents</a><a href="#/us">Who we are</a><a href="#/how">How it works</a>
-</nav>
-<label class="toggle"><input type="checkbox" id="examples"> Examples</label>
-<a class="profile" href="#/me">My profile</a>
-</header>
-<main><p role="status">Loading the map…</p></main>
+<canvas id="cloud" aria-hidden="true"></canvas>
+<canvas id="overlay" aria-label="Research map. Use search for a list of people, papers and questions."></canvas>
+<header><a href="#/" id="brand">EuCAIF <span>map</span></a></header>
+<main hidden>
+  <div id="search">
+    <input type="search" autocomplete="off" maxlength="2000" aria-label="Find a person, paper or question" placeholder="Find a person, paper or question" aria-controls="results">
+    <kbd>/</kbd>
+    <div id="results" hidden></div>
+  </div>
+  <div id="account"><div id="list"></div><div id="owner"></div></div>
+  <footer>
+    <div id="counts"></div>
+    <div id="fact"></div>
+    <button id="field-toggle" aria-expanded="false" aria-controls="fields">Fields</button>
+    <div id="fields"></div>
+  </footer>
+  <div id="motion"><canvas id="axes" aria-hidden="true"></canvas><button id="pause">Pause</button></div>
+  <aside hidden>
+    <nav><button id="handle" aria-label="Resize inspector"></button><button id="close">Close</button></nav>
+    <div id="content" tabindex="-1"></div>
+  </aside>
+</main>
+<div id="gate" role="status">Loading…</div>
 </body>
 </html>

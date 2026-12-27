@@ -1,5 +1,5 @@
 import {sha256} from './sha256.js'
-import {h,box,el,form,input,area,submit,field,write,go,select,qlink,api,action,date,empty,badge,button,download,qselect,visible,onExamples,refresh,notice} from './ui.js'
+import {h,box,el,form,input,area,submit,field,write,go,select,qlink,action,date,empty,button,download,refresh,notice,ilabel} from './ui.js'
 
 const statuses=[['idea','Idea'],['started','Started'],['results','Has results'],['parked','Parked']]
 const statusLabels=Object.fromEntries(statuses)
@@ -34,7 +34,7 @@ function ownerTools(i){
     if(!confirm('Delete this intent and its joins?')) return
     await write(path,undefined,'DELETE')
     if(i.commitment) localStorage.removeItem(key(i.commitment))
-    refresh()
+    go('#/question/'+i.question_id)
   }))
   return tools
 }
@@ -44,16 +44,14 @@ export function intent(i,a,currentQuestion){
   const join=el('details',{className:'join'},h('summary',i.joined?'Update my note':sealed?'Ask to talk':'Join'),
     form(async()=>{await write('/intents/'+i.id+'/join',{note:note.value.trim()});refresh()},
       field('Only the owner sees your note',note),notice(),submit('Send note')))
-  return h('article',box('meta',badge(i),sealed?'Sealed':i.owner,' · ',statusLabels[i.status],' · ',date(i.created_at),
+  return h('article',box('meta',sealed?'Sealed':i.owner,' · ',statusLabels[i.status],' · ',date(i.created_at),
     i.commitment && [' · ',el('code',{title:i.commitment},i.commitment.slice(0,10))],i.mine?' · Yours':''),
-    h('h3',sealed?'Somebody is working on something near this question':i.title),
+    h('h1',ilabel(i)),
     i.body && h('p',i.body),i.looking_for && h('p',h('strong','Looking for '),i.looking_for),
     currentQuestion!==i.question_id && a.question[i.question_id] && qlink(a.question[i.question_id]),
-    !i.example && box('meta',i.join_count+' joined'),i.mine?ownerTools(i):join)
+    box('meta',i.join_count+' joined'),i.mine?ownerTools(i):join)
 }
-function declare(a,id){
-  const question=qselect(a.questions,'Choose a question',id)
-  question.required=true
+export function declare(a,id){
   const title=input('A short title',160),body=area('What are you planning?',4000)
   for(const control of [title,body]){
     control.autocomplete='off'
@@ -67,49 +65,21 @@ function declare(a,id){
   open.onchange=sealed.onchange=()=>{extra.hidden=sealed.checked;warning.hidden=open.checked}
   // Never send a sealed draft to the placement or search endpoints.
   return form(async()=>{
-    const question_id=question.value
+    const question_id=id
+    let item
     const text={title:title.value.trim(),body:body.value.trim()}
     if(!text.title||!text.body) throw new Error('Enter a title and a description.')
     if(sealed.checked){
       const secret={...text,salt:hex(crypto.getRandomValues(new Uint8Array(32)))}
       const commitment=await fingerprint(secret)
-      const works=a.works.filter(w=>w.questions.includes(question_id))
-      const mean=k=>works.length?Math.round(10*works.reduce((sum,w)=>sum+w[k],0)/works.length)/10:.5
+      const works=a.question[id].papers.map(i=>a.papers[i].p)
+      const mean=k=>works.length?Math.round(10*(.5+works.reduce((sum,p)=>sum+p[k],0)/(2.3*works.length)))/10:.5
       localStorage.setItem(key(commitment),JSON.stringify(secret))
-      await write('/intents',{mode:'sealed',question_id,x:mean('x'),y:mean('y'),commitment})
+      item=await write('/intents',{mode:'sealed',question_id,x:mean(0),y:mean(1),commitment})
     }else{
-      await write('/intents',{mode:'open',question_id,...text,looking_for:looking.value.trim(),show_name:show.checked})
+      item=await write('/intents',{mode:'open',question_id,...text,looking_for:looking.value.trim(),show_name:show.checked})
     }
-    go('#/intents?question='+question_id)
-  },box('modes',h('label',open,' Open: others can read it and join.'),h('label',sealed,' Sealed: only a fingerprint and the question are published. You can prove later that you had it today.')),
-    warning,field('Question',question),field('Title',title),field('Description',body),extra,notice(),submit('Declare an intent'))
-}
-export default async function intents(root,a,{params,signal}){
-  const [items,ledger]=await Promise.all([api('/intents'),api('/ledger')])
-  const id=params.get('declare')
-  const question=qselect(a.questions,'All questions',id||params.get('question'))
-  const status=select('Status',[['','All statuses'],...statuses])
-  const list=box('')
-  function draw(){
-    const rows=items.filter(visible).filter(i=>(!question.value||i.question_id===question.value)&&(!status.value||i.status===status.value))
-    list.replaceChildren(...rows.map(i=>intent(i,a)))
-    if(!rows.length) list.append(empty('No intents match these filters.'))
-  }
-  question.onchange=status.onchange=draw
-  onExamples(signal,draw)
-  const editor=declare(a,id)
-  editor.hidden=!id
-  const toggle=button('Declare an intent',()=>{
-    editor.hidden=!editor.hidden
-    toggle.setAttribute('aria-expanded',!editor.hidden)
-    if(!editor.hidden) editor.querySelector('input').focus()
-  },'primary')
-  toggle.setAttribute('aria-expanded',!editor.hidden)
-  root.append(h('h1','Who is about to do what?'),
-    h('p',"Say what you plan to work on before you've done it. Others can join, or tell you they've tried."),toggle,editor,
-    box('tools',question,status),list,h('h2','The ledger'),
-    h('p',ledger.verified?'The hash chain verifies. ':'Verification failed.'),
-    action('View full ledger',async()=>{download('eucaif-ledger.json',await api('/ledger'))}),
-    ledger.entries.length?h('table',h('thead',h('tr',...['Entry','Date','Member','Action'].map(t=>h('th',t)))),
-      h('tbody',ledger.entries.slice(0,20).map(e=>h('tr',h('td',e.seq),h('td',date(e.ts)),h('td',e.member_handle??'Sealed'),h('td',e.type.replaceAll('_',' '),' · ',e.ref))))):empty('Nothing yet. Every question, intent and comment gets a dated entry here, so there is a record of who suggested what, and when.'))
+    go('#/intent/'+item.id)
+  },box('modes',h('label',open,' Open. Others can read it and join.'),h('label',sealed,' Sealed. Publish the question, approximate position and fingerprint. You can prove later that you had it today.')),
+    warning,field('Title',title),field('Description',body),extra,notice(),submit('Declare an intent'))
 }

@@ -93,7 +93,7 @@ export function scene(a,go,backdrop=false){
   const $=s=>document.querySelector(s)
   const canvas=$('#cloud'),overlay=$('#overlay'),ctx=overlay.getContext('2d'),axes=$('#axes')
   const css=getComputedStyle(document.documentElement),colour=k=>css.getPropertyValue('--'+k).trim()
-  const ink=colour('bg'),text=colour('text'),white=colour('white'),quiet=colour('secondary')
+  const ink=colour('bg'),text=colour('text'),strong=colour('strong'),quiet=colour('secondary')
   const points=a.papers.map(w=>({p:w.p,f:w.f,i:w.i,title:w.t}))
   const people=a.people.filter(p=>p.pos).map(p=>({p:p.pos,id:p.id,title:p.name}))
   const regions=a.regions.map(r=>({p:r.p,title:r.label,region:true,n:r.n}))
@@ -161,7 +161,7 @@ export function scene(a,go,backdrop=false){
       ctx.globalAlpha=alpha
       ctx.beginPath();ctx.arc(o.x,o.y,r,0,2*Math.PI)
       ctx.lineWidth=3.5;ctx.strokeStyle=ink;ctx.stroke()
-      ctx.lineWidth=o===focus?2.5:1.45;ctx.strokeStyle=white;ctx.stroke()
+      ctx.lineWidth=o===focus?2.5:1.45;ctx.strokeStyle=strong;ctx.stroke()
       ctx.globalAlpha=1
     }
     for(const p of people) project(p)
@@ -170,8 +170,8 @@ export function scene(a,go,backdrop=false){
       if(!p||!focus) continue
       ctx.beginPath();ctx.moveTo(focus.x,focus.y);ctx.lineTo(p.x,p.y)
       ctx.setLineDash(shared?[]:[3,5]);ctx.lineWidth=shared?1:1.4
-      ctx.strokeStyle=shared?quiet:white;ctx.globalAlpha=shared ? .55 : .9
-      if(id===endpoint){ctx.globalAlpha=1;ctx.strokeStyle=white;ctx.lineWidth=2.5}
+      ctx.strokeStyle=shared?quiet:strong;ctx.globalAlpha=shared ? .55 : .9
+      if(id===endpoint){ctx.globalAlpha=1;ctx.strokeStyle=strong;ctx.lineWidth=2.5}
       ctx.stroke()
     }
     ctx.setLineDash([]);ctx.globalAlpha=1
@@ -198,7 +198,7 @@ export function scene(a,go,backdrop=false){
         taken.push([x,y-10,x+w,y+10])
         next.add(o)
         ctx.lineWidth=4;ctx.strokeStyle=ink;ctx.strokeText(o.title,x,y)
-        ctx.fillStyle=o.region?quiet:o===focus?white:text
+        ctx.fillStyle=o.region?quiet:o===focus?strong:text
         ctx.fillText(o.title,x,y)
         if(!o.region) boxes.push({x,y,w,o})
         return true
@@ -219,7 +219,7 @@ export function scene(a,go,backdrop=false){
       const y=clamp(hover.y-20*lines.length-12,12,height-lines.length*20-12)
       taken.push([x-6,y-4,x+w+6,y+20*lines.length+4])
       ctx.fillStyle=ink;ctx.fillRect(x-6,y-4,w+12,20*lines.length+8)
-      ctx.fillStyle=white;lines.forEach((s,i)=>ctx.fillText(s,x,y+i*20+10,limit))
+      ctx.fillStyle=strong;lines.forEach((s,i)=>ctx.fillText(s,x,y+i*20+10,limit))
       next.add(hover)
     }
     const priority=o=>o.depth+(previous.has(o) ? .55 : 0)

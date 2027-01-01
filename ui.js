@@ -13,7 +13,7 @@ export const h = (tag,...children) => el(tag,{},...children)
 export const box = (className,...children) => el('div',{className},...children)
 export const link = (href,label) => el('a',{href},label)
 export const source = (href,label) => /^https?:\/\//i.test(href) ?
-  el('a',{href,target:'_blank',rel:'noopener noreferrer'},label,' ↗') : label
+  el('a',{href,target:'_blank',rel:'noopener noreferrer'},label) : label
 export const button = (label,onclick,className='') => el('button',{type:'button',onclick,className},label)
 export const submit = label => el('button',{type:'submit',className:'primary'},label)
 export const area = (placeholder,maxLength,required=true) => el('textarea',{placeholder,maxLength,required})
@@ -79,19 +79,6 @@ export const empty = text => box('quiet',text)
 export const route=(kind,id,label)=>link('#/'+kind+'/'+encodeURIComponent(id),label)
 export const plink=(p,view,label=p.name)=>route(view==='people'?'people':'person',p.id,label)
 export const section=(title,...content)=>h('section',h('h2',title),content)
-export const fieldName=(a,f)=>el('span',{className:'f'+f},a.fields[f].label)
-export function paged(rows,render,n=50){
-  const list=box('list')
-  let start=0
-  const more=button('Show '+n+' more',()=>{
-    more.remove()
-    list.append(...rows.slice(start,start+n).map(render))
-    start+=n
-    if(start<rows.length) list.append(more)
-  })
-  more.click()
-  return list
-}
 function authorParts(name){
   const parts=name.trim().split(/\s+/)
   if(name.includes(',')) return name.split(',')
@@ -129,12 +116,45 @@ export function linkedAuthors(a,w,names=w.a){
   const hasMore=Math.max(w.n,names.length)>6
   for(const id of new Set(w.c)) if(hasMore&&!shown.has(id)&&a.person[id]){
     shown.add(id)
-    result.push(' · ',plink(a.person[id],a.view,author(a.person[id].name)))
+    result.push(', ',plink(a.person[id],a.view,author(a.person[id].name)))
   }
   return result
 }
-export const paperMeta=(a,w)=>box('meta',w.y,' · ',fieldName(a,w.f),' · ',linkedAuthors(a,w))
-export const papers=(a,indices,extra,pageSize)=>paged(indices,i=>{
-  const w=a.papers[i]
-  return h('article',route('paper',i,w.t),paperMeta(a,w),extra?.(w))
-},pageSize)
+export const paperMeta=(a,w)=>box('meta',w.y,', ',linkedAuthors(a,w))
+export function papers(a,indices,extra){
+  const list=box('list')
+  let previous
+  for(const i of indices){
+    const w=a.papers[i]
+    const row=route('paper',i,[h('span',w.y===previous?'':w.y),h('span',h('span',w.t),el('span',{className:'authors'},byline(w)))])
+    row.className='paper-row hit'
+    list.append(row)
+    if(extra) list.append(extra(w))
+    previous=w.y
+  }
+  return list
+}
+
+const paths={
+  plus:'M5 12h14 M12 5v14',minus:'M5 12h14',
+  maximize:'M8 3H5a2 2 0 0 0-2 2v3 M21 8V5a2 2 0 0 0-2-2h-3 M3 16v3a2 2 0 0 0 2 2h3 M16 21h3a2 2 0 0 0 2-2v-3',
+  pause:'M6 4h4v16H6z M14 4h4v16h-4z',play:'M6 4l14 8-14 8z',
+  bookmark:'M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z',
+  back:'M15 18l-6-6 6-6',close:'M18 6 6 18 M6 6l12 12',
+  search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0 M16 16l5 5'
+}
+export function icon(name){
+  const ns='http://www.w3.org/2000/svg'
+  const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('aria-hidden','true')
+  path.setAttribute('d',paths[name])
+  svg.append(path)
+  return svg
+}
+export function tool(node,name,label){
+  node.title=label
+  node.setAttribute('aria-label',label)
+  node.replaceChildren(icon(name))
+  return node
+}

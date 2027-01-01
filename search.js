@@ -1,5 +1,5 @@
 import {inField} from './people.js'
-import {api,h,button,plink,empty,box,section,papers,tokens,route,paperMeta} from './ui.js'
+import {api,h,el,button,plink,empty,box,section,papers,tokens} from './ui.js'
 
 export function localPeople(people,text){
   const query=tokens(text)
@@ -41,22 +41,29 @@ export function search(a,clearField,visibility=()=>{}){
     if(!q){
       results.hidden=true
       a.matches?.()
-      visibility(peopleOnly&&document.activeElement===input)
+      visibility(false)
       return
     }
     const label=a.fields[field]?.label
-    const group=section(label?['People · '+label,' ',button('Clear',clearField)]:'People'),rows=new Map(),more=box('',empty('Searching…'))
-    function add(p,attach=true){
-      const name=plink(p,peopleOnly?'people':'papers'),row=h('article',h('strong',name),p.aff&&empty(p.aff))
-      row.className='search-person'
-      rows.set(p.id,{row,name})
-      if(attach) group.append(row)
+    const group=section('People'),rows=new Map(),more=box('',empty('Searching…'))
+    function add(p,hit){
+      const name=plink(p,peopleOnly?'people':'papers',''),n=hit?.n||p.papers?.length
+      const w=a.papers[hit?.papers[0]??p.papers?.[0]]
+      name.className='hit search-person f'+(p.main?.[0]??7)
+      name.replaceChildren(h('strong',p.name),el('span',{className:'aff'},p.aff||''),
+        el('span',{className:'count'},n==null?'':n+(n===1?' paper':' papers')))
+      if(w){
+        if(hit?.papers.length) name.topic={q,indices:hit.papers}
+        name.append(el('span',{className:'best'},w.t))
+      }
+      rows.set(p.id,name)
+      group.append(name)
     }
     const eligible=p=>peopleOnly?inField(p,field):field==null||p.papers.some(i=>a.papers[i].f===field)
     const local=localPeople(a.people,q).filter(eligible)
     if(peopleOnly) a.matches(local.map(p=>p.id))
     local.slice(0,6).forEach(p=>add(p))
-    group.hidden=!label&&!rows.size
+    group.hidden=!rows.size
     show(group,more)
     timer=setTimeout(async()=>{
       try{
@@ -68,19 +75,12 @@ export function search(a,clearField,visibility=()=>{}){
           for(const p of local) if(!ids.has(p.id)) r.people.push({id:p.id,papers:[]})
           a.matches(r.people.map(hit=>hit.id))
         }
-        group.hidden=!label&&!r.people.length
+        group.hidden=!r.people.length
         group.replaceChildren(group.children[0])
         function renderHit(hit){
           const p=a.person[hit.id]
           if(!p) return
-          if(!rows.has(hit.id)) add(p,false)
-          const {row,name}=rows.get(hit.id),w=a.papers[hit.papers[0]]
-          if(hit.n!=null) row.replaceChildren(h('strong',name),empty([p.aff,hit.n+(hit.n===1?' work':' works')+' on this'].filter(Boolean).join(' · ')))
-          group.append(row)
-          if(w){
-            name.topic={q,indices:hit.papers}
-            if(!peopleOnly) row.append(route('paper',w.i,w.t),paperMeta(a,w))
-          }
+          add(p,hit)
         }
         r.people.slice(0,6).forEach(renderHit)
         if(r.people.length>6){
@@ -97,7 +97,7 @@ export function search(a,clearField,visibility=()=>{}){
           empty('Nobody here matches. Try a broader word.'))
         more.replaceChildren(...groups)
         if(!peopleOnly) a.highlight(undefined,r.papers)
-        ready={q,first:rows.get(r.people[0]?.id)?.name||more.querySelectorAll('a')[0]}
+        ready={q,first:rows.get(r.people[0]?.id)||more.querySelectorAll('a')[0]}
       }catch(e){if(v===version) more.replaceChildren(empty(e.message))}
     },220)
   }
@@ -116,9 +116,6 @@ export function search(a,clearField,visibility=()=>{}){
       target.focus()
     }
   }
-  const outside=node=>!root.contains(node)&&!node.closest('#fields,#field-toggle')
-  document.addEventListener('pointerdown',e=>{if(outside(e.target)&&!results.hidden) close()})
-  root.addEventListener('focusout',e=>{if(e.relatedTarget&&outside(e.relatedTarget)) close()})
   function restore(value,scope,view){
     peopleOnly=view==='people'
     field=scope

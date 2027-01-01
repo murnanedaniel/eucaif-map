@@ -1,6 +1,6 @@
 import config from './config.js'
 import {session,sessionKey} from './auth.js'
-import {api,action,button,empty,link,h,plink} from './ui.js'
+import {api,action,button,empty,link,h,plink,icon,tool} from './ui.js'
 import {gate} from './gate.js'
 import {scene} from './scene.js'
 import {library,updateList} from './library.js'
@@ -33,7 +33,23 @@ async function start(){
   root.hidden=true
   $('main').hidden=false
   const map=scene(a,(k,i)=>navigate('#/'+k+'/'+encodeURIComponent(i)))
-  const menu=search(a,()=>filterBy('field',null),open=>map.busy(open||!aside.hidden))
+  const landing=$('#landing')
+  landing.textContent=a.people.length+' people and '+a.papers.length.toLocaleString('en-GB')+' papers in AI for fundamental physics.'
+  landing.hidden=!!path()[0]||!!history.state?.query
+  const dismiss=()=>{landing.hidden=true}
+  $('#overlay').addEventListener('pointerdown',dismiss,{once:true})
+  for(const event of ['click','keydown','wheel','input']) document.addEventListener(event,dismiss,{once:true})
+  $('#query').prepend(icon('search'))
+  $('#back').prepend(icon('back'))
+  tool($('#close'),'close','Close')
+  let panel=false
+  const menu=search(a,()=>filterBy('field',null),open=>{
+    content.hidden=open
+    aside.hidden=!open&&!panel
+    aside.classList.toggle('wide',!open&&path()[0]==='compare')
+    if(open&&aside.dataset.sheet==='collapsed') resizeSheet('half')
+    map.busy(!aside.hidden)
+  })
   a.highlight=map.highlight
   a.matches=map.matches
   const directory=[]
@@ -47,6 +63,7 @@ async function start(){
   updateList()
   const owner=me&&a.person[me.id]
   $('#owner').append(me?.hidden?link('#/hidden','My hidden profile'):owner?me.claimed?personLink(owner):action('Claim your profile',()=>claim(me.id)):'')
+  if(owner&&!me.hidden) directory.at(-1).anchor.textContent=owner.name.split(' ')[0]
   document.addEventListener('focusin',e=>{
     if(e.target.hash?.startsWith('#/people/')) map.preview(decodeURIComponent(e.target.hash.slice(9)))
   })
@@ -66,8 +83,8 @@ async function start(){
     const previous=history.state
     const paper=hash.startsWith('#/paper/')
     const people=hash==='#/people'||hash.startsWith('#/people/')
-    const home=people&&state.view==='people'?(aside.hidden?previous.cam:state.home):undefined
-    const next={topic,field:paper||people&&state.view==='people'?state.field:null}
+    const home=people&&state.view==='people'?(!panel?previous.cam:state.home):undefined
+    const next={topic,back:true,field:paper||people&&state.view==='people'?state.field:null}
     if(home) next[hash==='#/people'?'cam':'home']=home
     if(paper&&aside.dataset.sheet==='full') next.sheet='full'
     history.pushState(next,'',hash)
@@ -75,7 +92,7 @@ async function start(){
   }
   function filterBy(key,value){
     save()
-    const next={...history.state,[key]:value===state[key]?null:value,scroll:0}
+    const next={...history.state,back:true,[key]:value===state[key]?null:value,scroll:0}
     if(state.view!=='people') next.cam=null
     history.pushState(next,'',location.hash)
     render(history.state)
@@ -89,6 +106,8 @@ async function start(){
   document.addEventListener('pointerdown',e=>{if(!e.target.closest('footer')) openFields(false)})
   const fields=a.fields.map((f,i)=>button(f.label,()=>filterBy('field',i),'f'+i))
   $('#fields').append(...fields)
+  const showAll=button('Show all',()=>filterBy('field',null))
+  $('#fields').append(showAll)
   async function render(saved={}){
     const v=++version,[page,id]=path()
     if(['intent','questions','question','conference','fact'].includes(page)){
@@ -99,23 +118,26 @@ async function start(){
     current=location.hash
     const people=page==='people',kind=people?(id?'person':''):page
     a.view=people?'people':'papers'
-    state={view:a.view,topic:saved.topic,field:saved.field??null,year:saved.year,home:saved.home}
+    state={view:a.view,back:saved.back,tab:saved.tab,topic:saved.topic,field:saved.field??null,year:saved.year,home:saved.home}
     if(saved.view!==a.view) history.replaceState({...saved,view:a.view},'')
     $('#people-mode').setAttribute('aria-pressed',people)
     $('#papers-mode').setAttribute('aria-pressed',!people)
     for(const {anchor,id} of directory) anchor.href='#/'+(people?'people':'person')+'/'+id
     const count=a.people.filter(p=>inField(p,state.field)).length
-    $('#counts').textContent=people?count+(count===1?' person':' people')+(state.field==null?'':' in '+a.fields[state.field].label):
-      a.people.length+' researchers · '+a.papers.length.toLocaleString('en-GB')+' works'
+    $('#counts').textContent=people&&state.field!=null?count+(count===1?' person':' people')+(state.field==null?'':' in '+a.fields[state.field].label):
+      ''
     openFields(false)
-    toggle.textContent=state.field==null?'Fields':'Fields · '+a.fields[state.field].label
+    showAll.hidden=state.field==null
+    toggle.textContent=state.field==null?'Fields':'Fields (1)'
     fields.forEach((b,i)=>{
       b.setAttribute('aria-pressed',state.field===i)
       b.hidden=people&&state.field!==i&&!a.people.some(p=>inField(p,i))
     })
-    aside.hidden=!kind
+    panel=!!kind
+    aside.classList.toggle('wide',kind==='compare'&&!saved.query)
+    aside.hidden=!panel
     $('#map-legend').hidden=!people||!a.person[id]
-    aside.classList.toggle('wide',kind==='compare')
+    if(kind||people) dismiss()
     aside.dataset.sheet=saved.sheet||'half'
     syncSheet()
     content.replaceChildren()
@@ -153,7 +175,11 @@ async function start(){
       if(v===version) content.replaceChildren(empty(error.message),button('Retry',()=>render(saved)))
     }
   }
-  $('#close').onclick=close
+  $('#back').onclick=()=>menu.visible()?menu.close():state.back?history.back():close()
+  $('#close').onclick=()=>{
+    if(menu.visible()) menu.close()
+    if(panel) close()
+  }
   document.addEventListener('click',e=>{
     const link=e.target.closest('a[href^="#/"]')
     if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey) return
@@ -181,7 +207,9 @@ async function start(){
   }
   handle.onclick=e=>{if(!e.detail||Math.abs(startY-e.clientY)<=18) resizeSheet(steps[(steps.indexOf(aside.dataset.sheet)+1)%3])}
   const phone=matchMedia('(max-width: 760px)')
-  function syncSheet(){content.inert=phone.matches&&aside.dataset.sheet==='collapsed'}
+  function syncSheet(){
+    content.inert=$('#results').inert=phone.matches&&aside.dataset.sheet==='collapsed'
+  }
   phone.addEventListener('change',syncSheet)
   function resizeSheet(size){
     aside.dataset.sheet=size

@@ -1,7 +1,7 @@
-import {h,box,el,form,area,submit,field,action,button,api,source,empty,section,plink,papers} from './ui.js'
+import {h,box,el,form,area,submit,field,action,button,api,source,empty,section,papers} from './ui.js'
 
-import {connections,counts,surname} from './connections.js'
-import {listButton,signOut} from './library.js'
+import {connections,counts} from './connections.js'
+import {add,signOut} from './library.js'
 
 export function timeline(counts,a,p,filter){
   const years=Object.keys(counts).filter(Number).map(Number)
@@ -9,38 +9,37 @@ export function timeline(counts,a,p,filter){
   const first=Math.min(...years),last=Math.max(...years),peak=Math.max(...Object.values(counts))
   const bars=box('bars')
   const fields=new Map()
-  if(p) for(const j of p.papers){
+  for(const j of p.papers){
     const w=a.papers[j],key=w.y+'-'+w.f
     fields.set(key,(fields.get(key)||0)+1)
   }
-  const table=el('table',{className:'sr'},h('caption','Mapped works by year'),
-    h('tr',h('th','Year'),h('th','Works'),a?.fields.map(f=>h('th',f.label))))
+  const table=h('table',h('caption','Mapped works by year'),
+    h('tr',h('th','Year'),h('th','Works'),a.fields.map(f=>h('th',f.label))))
   for(let y=first;y<=last;y++){
-    const n=counts[y]||0,label=y+' · '+n
-    table.append(h('tr',h('th',y),h('td',n),a?.fields.map((_,i)=>h('td',fields.get(y+'-'+i)||0))))
-    const bar=el(filter?'button':'div',{title:label,'aria-label':label})
-    if(filter){
-      bar.onclick=()=>filter.year(y)
-      bar.setAttribute('aria-pressed',filter.state.year===y)
-      a.fields.forEach((f,i)=>{
-        const k=fields.get(y+'-'+i)
-        if(k) bar.append(segment(k,i))
-      })
-    }else bar.append(segment(n))
-    function segment(k,i){
-      const s=el('span',{className:i==null?'':'f'+i})
-      s.style.height=100*k/peak+'%'
-      return s
-    }
+    const n=counts[y]||0,label=y+', '+n+(n===1?' paper':' papers')
+    table.append(h('tr',h('th',y),h('td',n),a.fields.map((_,i)=>h('td',fields.get(y+'-'+i)||0))))
+    const bar=el('button',{title:label,'aria-label':label,'aria-pressed':filter.state.year===y,onclick:()=>filter.year(y)})
+    a.fields.forEach((f,i)=>{
+      const k=fields.get(y+'-'+i)
+      if(!k) return
+      const segment=el('span',{className:'f'+i})
+      segment.style.height=100*k/peak+'%'
+      bar.append(segment)
+    })
     bars.append(bar)
   }
-  return box('timeline',table,bars,box('row',h('span',String(first)),filter?.state.year?button('Clear '+filter.state.year,()=>filter.year(null)):'',h('span',String(last))))
+  return box('timeline',box('sr',table),bars,box('row',h('span',String(first)),filter.state.year?button('Clear '+filter.state.year,()=>filter.year(null)):'',h('span',String(last))))
 }
 
 const path='/me/person',justClaimed='eucaif.claimed'
+const prompts=[
+  ['note','Working on next',400,'Fast calorimeter simulation'],
+  ['looking_for','Wants to learn',200,'How to quantify uncertainty'],
+  ['offers','Can help with',200,'Training graph neural networks']
+]
 function edit(me){
-  const controls=[['note','Note',400],['looking_for','Looking for',200],['offers','Offers',200]].map(([key,label,max])=>{
-    const control=area('',max,false)
+  const controls=prompts.map(([key,label,max,example])=>{
+    const control=area(example,max,false)
     control.name=key;control.value=me[key]||''
     return field(label,control)
   })
@@ -76,58 +75,56 @@ export function suppressed(){
     location.reload()
   },'primary'),removeProfile(),signOut())
 }
-const roles={'EuCAIF Fellows':'EuCAIF fellow','EuCAIF Junior Fellows':'EuCAIF junior fellow',
-  'EuCAIF Management board':'EuCAIF management board member'}
 export function person(a,p,filter){
   const own=p.id===a.me?.id,me=a.me
   const topic=filter.state.topic,indices=topic?.indices.filter(i=>p.papers.includes(i))
   const inspire=p.recid?'https://inspirehep.net/authors/'+p.recid:
     'https://inspirehep.net/authors?q='+encodeURIComponent(p.bai||p.name)
-  const root=box('',box('row links',h('h1',p.name),listButton('Add '+surname(p)+' to my list',['person:'+p.id])),
-    p.aff&&h('p',p.aff),box('links',source(inspire,'INSPIRE'),p.orcid&&source('https://orcid.org/'+p.orcid,'ORCID')),
-    indices?.length?section('On '+topic.q,papers(a,indices)):'',
-    p.topics?.length?section('Works on',p.topics.slice(0,4).join(' · ')):'',
-    empty([...p.roles.map(r=>roles[r]||r),...p.themes].filter(Boolean).join(' · ')),
-    ...profile(),
-    p.total?h('details',h('summary',counts(p.total,p.small)),empty('The map excludes records with more than 30 authors and merges duplicate proceedings. Owners can hide incorrect matches.')):empty('No records matched'),
-    p.excluded>0&&empty(p.excluded+(p.excluded===1?' paper by someone with a similar name was removed.':' papers by people with a similar name were removed.')),
-    timeline(p.by_year,a,p,filter))
-  function profile(){
-    if(!p.claimed) return [empty('Built from public INSPIRE and eucaif.org records. Not yet claimed.'),
-      ...(own?[action('Claim my profile',()=>claim(p.id),'primary'),signOut()]:[])]
-    return [empty(own?'You have claimed this profile.':'Claimed profile'),
-      p.note&&h('p',p.note),
-      p.looking_for&&h('p',h('strong','Looking for '),p.looking_for),
-      p.offers&&h('p',h('strong','Offers '),p.offers),
-      ...(p.links||[]).map(url=>h('p',source(url,url))),
-      ...(own?[edit(me),signOut()]:[])]
+  const root=box('profile',h('h1',p.name),p.aff&&h('p',p.aff),
+    box('links',source(inspire,'INSPIRE'),p.orcid&&source('https://orcid.org/'+p.orcid,'ORCID'),add('person:'+p.id)))
+  if(p.claimed){
+    for(const [key,label] of prompts) if(p[key]) root.append(section(label,el('p',{className:'words'},p[key])))
+    for(const url of p.links||[]) root.append(h('p',source(url,url)))
+    if(own) root.append(edit(me))
+  }else if(own) root.append(action('Claim your profile',()=>claim(p.id),'primary'))
+  if(p.topics?.length) root.append(el('ul',{className:'topics','aria-label':'Topics'},p.topics.slice(0,4).map(t=>h('li',t))))
+  const body=box('tab-body')
+  const tabs=['Connections','Papers '+p.papers.length].map((label,i)=>button(label,()=>select(i)))
+  function select(index){
+    filter.state.tab=index
+    tabs.forEach((b,i)=>b.setAttribute('aria-pressed',i===index))
+    body.replaceChildren()
+    if(!index) return body.append(...connections(a,p))
+    const matches=filter.indices.slice().sort((i,j)=>a.papers[j].y-a.papers[i].y)
+    const onTopic=indices?.filter(i=>matches.includes(i))
+    if(onTopic?.length) body.append(section('On '+topic.q,papers(a,onTopic)))
+    body.append(timeline(p.by_year,a,p,filter))
+    const list=box('')
+    body.append(list)
+    function draw(all=false){
+      const rows=papers(a,all?matches:matches.slice(0,10),own&&me.claimed?hide:undefined)
+      list.replaceChildren(matches.length?rows:empty('No papers found.'))
+      if(!all&&matches.length>10) list.append(button('Show all '+matches.length,()=>draw(true)))
+    }
+    draw()
   }
-  root.append(h('details',h('summary','Report a mistake'),own?
-    empty('Claim your profile, then use Hide paper under Publications to remove an incorrect match.'):
-    source(inspire,p.recid?'Check the source record on INSPIRE':'Find this author on INSPIRE')))
-  const list=box('')
-  function draw(all=false){
-    const matches=filter.indices.slice()
-    matches.sort((i,j)=>a.papers[j].y-a.papers[i].y)
-    const hide=w=>action('Hide paper',async()=>{
+  const publications=box('tabs',tabs)
+  publications.id='publications'
+  root.append(publications,body)
+  select(filter.state.tab??(indices?.length?1:0))
+  root.append(box('profile-end',h('details',h('summary','Something wrong?'),own?
+    empty(me.claimed?'Use Hide paper in Papers to remove an incorrect match.':'Claim your profile, then use Hide paper in Papers to remove an incorrect match.'):
+    source(inspire,'Check this author on INSPIRE')),
+    h('details',h('summary','About this profile'),empty(counts(p.total,p.small)),
+      p.excluded>0&&empty(p.excluded+(p.excluded===1?' paper by someone with a similar name was removed.':' papers by people with a similar name were removed.')),
+      empty([...p.roles,...p.themes].join(', '))),own&&signOut()))
+  return root
+  function hide(w){
+    return action('Hide paper',async()=>{
       if(!confirm('Hide this paper from your profile?')) return
       const {note,looking_for,offers,links,hidden_papers}=me
       await api(path,'PUT',{note,looking_for,offers,links,hidden_papers:[...hidden_papers,w.id]})
       location.reload()
     })
-    const rows=papers(a,all?matches:matches.slice(0,10),own&&me.claimed?hide:undefined,matches.length)
-    list.replaceChildren(empty(matches.length+(matches.length===1?' publication':' publications')),rows)
-    if(!all&&matches.length>10) list.append(button('Show all',()=>draw(true)))
   }
-  if(own) root.append(...connections(a,p))
-  if(p.papers.length){
-    draw()
-    const publications=section('Publications',list)
-    publications.id='publications'
-    root.append(publications)
-  }
-  if(p.coauthors.length) root.append(section('Co-authors in EuCAIF',empty('Solid on the map.'),p.coauthors.map(c=>
-    h('details',h('summary',a.person[c.id].name,' · ',c.n),plink(a.person[c.id],a.view),papers(a,c.papers)))))
-  if(!own) root.append(...connections(a,p))
-  return root
 }

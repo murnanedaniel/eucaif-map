@@ -1,9 +1,9 @@
 import config from './config.js'
-import {h,box,api,button,empty,source,section,route,papers,fieldName,linkedAuthors,paperMeta} from './ui.js'
+import {h,box,api,empty,source,section,route,papers,linkedAuthors,paperMeta} from './ui.js'
 
-import {add,compare,signOut} from './library.js'
+import {add,signOut} from './library.js'
 
-let pinned
+
 const terms=s=>s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)||[]
 export function shared(a,b){
   const words=new Set(terms(b))
@@ -15,7 +15,9 @@ function abstract(s,common){
   return h('p',common?s.split(/([\p{L}\p{N}]+)/gu).map(w=>common.has(w.toLowerCase())?h('mark',w):w):s)
 }
 function sources(links){
-  return box('links',links.map(url=>source(url,url.includes('arxiv.org')?'arXiv':url.includes('inspirehep.net')?'INSPIRE':'Conference')))
+  const rank=url=>url.includes('arxiv.org')?0:url.includes('inspirehep.net')?1:2
+  const labels=['arXiv','INSPIRE','Conference']
+  return box('links',links.slice().sort((x,y)=>rank(x)-rank(y)).map(url=>source(url,labels[rank(url)])))
 }
 export async function comparison(a,indices){
   const data=await Promise.all(indices.map(detail))
@@ -24,37 +26,27 @@ export async function comparison(a,indices){
     const w=a.papers[i],d=data[k]
     return box('',h('strong',route('paper',i,w.t)),paperMeta(a,w),
       abstract(d.abstract,common),sources(d.links),box('links',add('paper:'+w.id)))
-  })),button('End comparison',()=>history.back()))
+  })))
 }
 export async function paper(a,w){
   const d=await detail(w.i)
   const authors=d.authors.length?d.authors:w.a
-  const pin=box('links')
-  function update(){
-    pin.replaceChildren(add('paper:'+w.id))
-    if(pinned!=null&&pinned!==w.i) pin.append(compare(pinned,w.i),empty('Pinned · '+a.papers[pinned].t))
-    pin.append(button(pinned==null?'Pin to compare':'Unpin',()=>{
-      pinned=pinned==null?w.i:undefined
-      update()
-    }))
-  }
-  update()
-  return box('',h('h1',w.t),box('meta',w.y,' · ',fieldName(a,w.f),' · ',w.k),
-    h('p',linkedAuthors(a,w,authors)),d.affiliation&&empty(d.affiliation),sources(d.links),pin,abstract(d.abstract),
-    w.near.length?section('Nearest papers',papers(a,w.near)):'')
+  const venue=w.j||d.conference||(w.k==='talk'?'EuCAIFCon talk':w.k==='proceedings'?'EuCAIFCon proceedings':'')
+  return box('paper',h('h1',w.t),box('byline',linkedAuthors(a,w,authors)),d.affiliation&&empty(d.affiliation),
+    empty([w.y,venue].filter(Boolean).join(', ')),box('row',sources(d.links),add('paper:'+w.id)),abstract(d.abstract),
+    w.near.length?section('Related papers',papers(a,w.near)):'')
 }
-
 function limits(a){
   return a.meta.caveats.length?section('Limits',a.meta.caveats.map(s=>h('p',s))):''
 }
 
 export function about(a){
   const c=a.meta.counts
-  return box('',h('h1','About this data'),
+  return box('',h('h1','About EuCAIF map'),
     h('p',source('https://eucaif.org','EuCAIF'),' membership and ',source('https://inspirehep.net','INSPIRE'),' publication records.'),
-    h('p',c.papers+' total works: '+c.history+' publication records and '+c.conference+' conference works, with '+c.labelled+' labelled works. These sets overlap; their counts should not be added together.'),
+    h('p','The map includes '+c.papers+' works. The '+c.history+' publication records and '+c.conference+' conference works overlap. '+c.labelled+' works have labels.'),
     h('p','Positions show a 3D projection of title and abstract similarity. Nearest papers use the original embeddings.'),
-    limits(a),section('Storage',
+    section('Connections',h('p','Suggestions pair people whose recent papers cover similar ground. Two language models assess the titles and abstracts. Both must recommend the match. Shared co-authors and large collaborations can indicate an existing connection.')),limits(a),section('Storage',
       h('p','Profile edits are public. Your sign-in session and My list stay in this browser.'),
       config.supabaseUrl&&signOut()))
 }

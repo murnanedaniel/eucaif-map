@@ -1,11 +1,10 @@
-// Coordinates in CSS pixels. Leave space for the whole inspector, including
-// the mobile sheet, and keep a margin around the outermost rings.
+// Keep the map clear of the fixed panel and the phone sheet.
 export function viewport(width,height,mobile,rect){
-  const aside=rect('aside'),footer=rect('footer')
-  const right=width-(mobile?0:aside.width)-16
-  const top=Math.max(rect('#search input').bottom||0,rect('#mode').bottom||0)+14
-  const bottom=Math.min(footer.top||height,height-(mobile?aside.height:0))-14
-  return {left:16,right,top,bottom:Math.max(top+1,bottom)}
+  const aside=rect('aside'),footer=rect('footer'),panel=rect('#search')
+  const left=mobile?16:Math.min(width-32,(panel.right||rect('#gate').right||0)+24)
+  const top=(mobile?Math.max(panel.bottom||0,rect('#mode').bottom||0):rect('#account').bottom||0)+16
+  const bottom=Math.min(footer.top||height,height-(mobile?aside.height:0))-16
+  return {left,right:width-16,top,bottom:Math.max(top+1,bottom)}
 }
 
 export function framing(points,m,scale,width,height,{left,right,top,bottom}){

@@ -1,3 +1,4 @@
+import {tool} from './ui.js'
 import {relax,inField} from './people.js'
 import {framing,viewport} from './framing.js'
 
@@ -36,9 +37,9 @@ function painter(canvas,points,colours){
       ctx.clearRect(0,0,canvas.width,canvas.height)
       if(clear) return
       for(const o of points){
-        ctx.fillStyle=colours[o.f]
+        ctx.fillStyle=colours[o.tint]
         ctx.globalAlpha=o.alpha
-        ctx.fillRect(o.x-o.r/2,o.y-o.r/2,o.r,o.r)
+        ctx.beginPath();ctx.arc(o.x,o.y,o.r*.6,0,2*Math.PI);ctx.fill()
       }
     }
   }
@@ -83,7 +84,7 @@ function painter(canvas,points,colours){
       data[j++]=o.x*sx-1
       data[j++]=1-o.y*sy
       data[j++]=o.r*dpr*1.35
-      const c=palette[o.f]
+      const c=palette[o.tint]
       data[j++]=c[0];data[j++]=c[1];data[j++]=c[2];data[j++]=o.alpha
     }
     gl.viewport(0,0,canvas.width,canvas.height)
@@ -96,7 +97,7 @@ export function scene(a,go,backdrop=false){
   const $=s=>document.querySelector(s)
   const canvas=$('#cloud'),overlay=$('#overlay'),ctx=overlay.getContext('2d'),card=$('#card')
   const css=getComputedStyle(document.documentElement),colour=k=>css.getPropertyValue('--'+k).trim()
-  const ink=colour('bg'),text=colour('text'),strong=colour('strong'),quiet=colour('secondary')
+  const ink=colour('bg'),text=colour('text'),strong=text,quiet=colour('secondary')
   const points=a.papers.map(w=>({p:w.p,f:w.f,i:w.i,title:w.t}))
   const palette=backdrop?[quiet]:a.fields.map((_,i)=>colour('f'+i))
   const people=a.people.filter(p=>p.pos).map(person=>({person,p:person.pos,id:person.id,title:person.name,
@@ -112,11 +113,11 @@ export function scene(a,go,backdrop=false){
     const [one,other]=key.split('|').map(id=>byId.get(id))
     if(!one||!other) continue
     one.neighbours.add(other);other.neighbours.add(one)
-    edges.push({a:one,b:other,alpha:.22+Math.min(.3,.07*Math.log2(n))})
+    edges.push({a:one,b:other,alpha:.18+Math.min(.3,.07*Math.log2(n))})
   }
   const ranked=people.slice().sort((a,b)=>(b.person.papers?.length||0)-(a.person.papers?.length||0))
   const regions=a.regions.map(r=>({p:r.p,title:r.label,region:true,n:r.n}))
-  const paint=painter(canvas,points,palette)
+  const paint=painter(canvas,points,[...palette,'#9AA5AB'])
   let peopleView=false,mix=0,over=false,matches,field,keyboard
   const reduced=matchMedia('(prefers-reduced-motion: reduce)'),mobile=matchMedia('(max-width: 760px)')
   let cam={m:identity(),t:0,x:0,y:0,z:1,paused:reduced.matches}
@@ -125,14 +126,14 @@ export function scene(a,go,backdrop=false){
     cam.m=[...cam.m.slice(3,6),...cam.m.slice(0,3).map(x=>-x),...cam.m.slice(6)]
     cam.t++
   }
-  const firstEnd=Math.ceil(cam.t)
+  const firstEnd=Math.ceil(cam.t),initial=cam.m.slice(),initialTime=cam.t
   let growth=reduced.matches?1:0,bright,endpoint,targets=[]
   let width,height,dpr,scale,hover,focus,related,members,links,anim,busy=false,pausedUntil=0,dirty=true
   let last=performance.now(),start=last,previous=new Set(),boxes=[],obstacles=[]
   const pointers=new Map()
   let room,fit=[]
   function resize(){
-    width=innerWidth;height=backdrop&&mobile.matches?180:innerHeight;dpr=Math.min(devicePixelRatio,2)
+    width=innerWidth;height=innerHeight;dpr=Math.min(devicePixelRatio,2)
     for(const c of [canvas,overlay]){
       const w=width*dpr,h=height*dpr
       if(c.width!==Math.floor(w)) c.width=w
@@ -141,21 +142,21 @@ export function scene(a,go,backdrop=false){
     ctx.setTransform(dpr,0,0,dpr,0,0)
     scale=Math.min(width*(mobile.matches ? .64 : .5),height*.52)
     const next=viewport(width,height,mobile.matches,s=>$(s).getBoundingClientRect())
-    if(fit.length&&room&&(room.right!==next.right||room.bottom!==next.bottom||room.top!==next.top)){
+    if(fit.length&&room&&(room.left!==next.left||room.right!==next.right||room.bottom!==next.bottom||room.top!==next.top)){
       anim=null
       Object.assign(cam,framing(fit,cam.m,scale,width,height,next))
     }
     room=next
-    obstacles=['header','#search input','#account','footer','#pause','#mode','aside'].map(s=>$(s).getBoundingClientRect())
+    obstacles=['#search','#account','footer','#tools','#mode','aside'].map(s=>$(s).getBoundingClientRect())
       .filter(r=>r.width).map(r=>[r.left,r.top,r.right,r.bottom])
     dirty=true
   }
   const observer=new ResizeObserver(resize)
-  for(const s of ['body','footer','aside','#account','#mode']) observer.observe($(s))
+  for(const s of ['body','#gate','#search','footer','aside','#account','#mode']) observer.observe($(s))
   resize()
   function measure(){
     for(const o of [...people,...regions]){
-      o.font=o.region?'500 15px "IBM Plex Sans",sans-serif':'500 13px "IBM Plex Sans",sans-serif'
+      o.font='500 14px "IBM Plex Sans",sans-serif'
       ctx.font=o.font
       o.w=ctx.measureText(o.title).width
     }
@@ -171,7 +172,7 @@ export function scene(a,go,backdrop=false){
       x+=mix*(p[0]-x);y+=mix*(p[1]-y);z+=mix*(p[2]-z)
     }
     const d=z*growth
-    o.x=width*(backdrop&&!mobile.matches ? .64 : .5)+cam.x+k*(m[0]*x+m[1]*y+m[2]*d)
+    o.x=width*.5+cam.x+k*(m[0]*x+m[1]*y+m[2]*d)
     o.y=height*.48+cam.y-k*(m[3]*x+m[4]*y+m[5]*d)
     o.depth=m[6]*x+m[7]*y+m[8]*d
   }
@@ -206,7 +207,7 @@ export function scene(a,go,backdrop=false){
     }
     for(const p of people) project(p)
     function line(a,b,style,alpha,width,colour){
-      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo((a.x+b.x)/2-(b.y-a.y)*.08,(a.y+b.y)/2+(b.x-a.x)*.08,b.x,b.y)
       ctx.setLineDash(style);ctx.lineWidth=width;ctx.strokeStyle=colour;ctx.globalAlpha=alpha
       ctx.stroke()
     }
@@ -234,7 +235,7 @@ export function scene(a,go,backdrop=false){
     }
     ctx.setLineDash(solid);ctx.globalAlpha=1
     for(const p of people){
-      const radius=5+mix*(mobile.matches?2:1)+(p.id===endpoint?2:0)
+      const radius=3.5+mix*(mobile.matches?3.5:2.5)+(p.id===endpoint?2:0)
       if(mix){
         ctx.beginPath();ctx.arc(p.x,p.y,radius,0,2*Math.PI)
         ctx.globalAlpha=mix*(p.dim ? .22 : 1)
@@ -242,7 +243,13 @@ export function scene(a,go,backdrop=false){
         ctx.strokeStyle=p.filtered?p.colour:ink;ctx.lineWidth=1.2;ctx.stroke()
         ctx.globalAlpha=1
       }
-      if(mix<1) ring(p,radius,(1-mix)*(p.dim ? .22 : 1))
+      if(mix<1){
+        ctx.globalAlpha=(1-mix)*(p.dim ? .22 : 1)
+        ctx.beginPath();ctx.arc(p.x,p.y,radius,0,2*Math.PI)
+        ctx.fillStyle=text;ctx.fill()
+        ctx.lineWidth=1.5;ctx.strokeStyle='#fff';ctx.stroke()
+        ctx.globalAlpha=1
+      }
       if(!p.dim) reserve(p.x-radius,p.y-radius,p.x+radius,p.y+radius)
     }
     if(!peopleView&&bright) for(const i of bright) ring(points[i],7,1)
@@ -260,11 +267,11 @@ export function scene(a,go,backdrop=false){
         if(o.region){x=clamp(o.x-w/2,10,width-w-10);y+=offsets[i]}
         else if(i>=2){
           y+=(i%2?-1:1)*(21+Math.floor((i-2)/2)*12)
-          if(force) x=clamp(x,8,room.right-w)
+          if(force) x=clamp(x,room.left-8,room.right-w)
         }
         if(fallback){
-          x=clamp(o.x+12,8,room.right-w);y=clamp(o.y,room.top,room.bottom)
-        }else if(x<8||x+w>width-8||y<14||y>height-14||!free(x,y,w,pad)) continue
+          x=clamp(o.x+12,room.left-8,room.right-w);y=clamp(o.y,room.top,room.bottom)
+        }else if(x<room.left-8||x+w>width-8||y<14||y>height-14||!free(x,y,w,pad)) continue
         reserve(x,y-10,x+w,y+10)
         next.add(o)
         ctx.lineWidth=4;ctx.strokeStyle=ink;ctx.strokeText(o.title,x,y)
@@ -280,9 +287,9 @@ export function scene(a,go,backdrop=false){
     }
     if(peopleView){
       label(active,true);label(focus,true)
-      for(const o of ranked) if(o.match) label(o)
+      for(const o of ranked) if(o.match) label(o,true)
       for(const o of ranked) if(!o.dim) label(o)
-      ctx.globalAlpha=.55*mix
+      ctx.globalAlpha=mix
       for(const r of regions) label(r)
       ctx.globalAlpha=1
       previous=next
@@ -291,14 +298,14 @@ export function scene(a,go,backdrop=false){
     if(focus?.id&&focus!==hover) label(focus)
     if(hover&&(!hover.id||!label(hover))){
       ctx.font='500 14px "IBM Plex Sans",sans-serif'
-      const lines=[''],limit=Math.min(410,width-44)
+      const lines=[''],limit=Math.min(410,Math.max(120,room.right-room.left-24))
       for(const word of hover.title.split(/\s+/)){
         if(ctx.measureText(lines.at(-1)+word).width>limit) lines.push('')
         lines[lines.length-1]+=word+' '
       }
       const w=Math.min(limit,Math.max(...lines.map(s=>ctx.measureText(s).width)))
       const edge=room.right
-      const x=clamp(hover.x+14,12,(edge||width)-w-12)
+      const x=clamp(hover.x+14,room.left,(edge||width)-w-12)
       const y=clamp(hover.y-20*lines.length-12,12,height-lines.length*20-12)
       reserve(x-6,y-4,x+w+6,y+20*lines.length+4)
       ctx.fillStyle=ink;ctx.fillRect(x-6,y-4,w+12,20*lines.length+8)
@@ -331,7 +338,7 @@ export function scene(a,go,backdrop=false){
       mix=reduced.matches?goal:clamp(mix+(peopleView?1:-1)*dt/500,0,1)
       dirty=true
     }
-    const depth=reduced.matches||related||mix?1:clamp((now-start)/1200,0,1)
+    const depth=reduced.matches||related||mix||growth===1?1:clamp((now-start)/1400,0,1)
     growth=depth*(2-depth)
     if(!cam.paused&&!(peopleView&&(over||keyboard))&&!busy&&!related&&!pointers.size&&now>pausedUntil){
       cam.t=advance(cam.m,cam.t,dt/(peopleView?75000:cam.t<firstEnd?15000:30000))
@@ -348,9 +355,10 @@ export function scene(a,go,backdrop=false){
         project(o)
         const z=clamp(o.depth,-1,1)*depth*(2-depth)
         const lit=bright?.has(o.i),selected=related&&!o.dim
-        o.r=lit?10:selected?6:(2.9+1.35*z)*Math.min(1.7,cam.z**.3)
+        o.tint=!lit&&(o.dim||bright&&!related)?palette.length:o.f
+        o.r=lit?10:selected?6:(3.6+2.1*z)*Math.min(1.7,cam.z**.3)
         o.r*=1-mix
-        o.alpha=(1-mix)*(lit||selected?1:o.dim ? .22 : .74+.26*z)
+        o.alpha=(1-mix)*(lit||selected?1:o.tint===palette.length ? .22 : .68+.32*z)
       }
       if(mix<1||oldMix<1) paint(dpr,mix===1)
       if(!backdrop) drawOverlay()
@@ -367,7 +375,11 @@ export function scene(a,go,backdrop=false){
       if(!backdrop) pause()
     }
   })
-  if(backdrop) return
+  if(backdrop){
+    fit=points
+    Object.assign(cam,framing(fit,cam.m,scale,width,height,room))
+    return
+  }
   function pick(x,y,touch){
     let best,d=touch?22:peopleView?12:9
     for(const o of people){
@@ -397,14 +409,14 @@ export function scene(a,go,backdrop=false){
     if(shown!==o){
       const {name,aff,topics}=o.person
       card.replaceChildren()
-      for(const value of [name,aff,topics?.slice(0,3).join(' · ')]) if(value){
+      for(const value of [name,aff,topics?.slice(0,3).join(', ')]) if(value){
         const line=document.createElement('div')
         line.textContent=value;card.append(line)
       }
       shown=o
     }
     const w=Math.min(264,width-24)
-    card.style.left=clamp(x+16+w>room.right?x-w-16:x+16,12,width-w-12)+'px'
+    card.style.left=clamp(x+16+w>room.right?x-w-16:x+16,room.left,width-w-12)+'px'
     card.style.top=clamp(y-16,12,Math.max(12,room.bottom-140))+'px'
   }
   window.addEventListener('pointerdown',()=>{pausedUntil=Infinity})
@@ -465,7 +477,17 @@ export function scene(a,go,backdrop=false){
     }
   }
   function pause(){
-    $('#pause').textContent=cam.paused?'Play':'Pause'
+    tool($('#pause'),cam.paused?'play':'pause',cam.paused?'Play':'Pause')
+  }
+  for(const [id,name,label,ratio] of [['zoom-in','plus','Zoom in',1.25],['zoom-out','minus','Zoom out',.8]]){
+    tool($('#'+id),name,label).onclick=()=>zoom((room.left+room.right)/2,(room.top+room.bottom)/2,ratio)
+  }
+  tool($('#reset'),'maximize','Reset view').onclick=()=>{
+    interrupt()
+    cam.m=initial.slice()
+    cam.t=initialTime
+    Object.assign(cam,framing(fit,cam.m,scale,width,height,room))
+    dirty=true
   }
   $('#pause').onclick=()=>{cam.paused=!cam.paused;pausedUntil=0;pause()}
   pause()
@@ -516,6 +538,7 @@ export function scene(a,go,backdrop=false){
       }
       if(links) for(const [id] of links) members.add(id)
       fit=peopleView?people.filter(p=>!focus||p===focus||links?.has(p.id)).map(o=>o.end):targets.concat(people.filter(p=>p===focus||links?.has(p.id)))
+      if(!fit.length) fit=points
       if(restore){
         cam={...structuredClone(restore),paused:cam.paused}
         if(restore.width&&(width!==restore.width||height!==restore.height))
@@ -524,7 +547,7 @@ export function scene(a,go,backdrop=false){
       }
       else {
         const target=framing(fit,cam.m,scale,width,height,room)
-        if(reduced.matches) Object.assign(cam,target)
+        if(reduced.matches||!growth&&!peopleView) Object.assign(cam,target)
         else anim={x:cam.x,y:cam.y,z:cam.z,toX:target.x,toY:target.y,toZ:target.z,start:performance.now()}
       }
       dirty=true

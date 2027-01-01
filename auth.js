@@ -72,10 +72,6 @@ export async function accessToken(rejected){
   return refreshing
 }
 
-export function sealedKeys(){
-  return Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k?.startsWith("eucaif.sealed."))
-}
-
 export function logout(){
   return locked(async()=>{
     const current=session()
@@ -84,7 +80,7 @@ export function logout(){
     } catch {
       // Local logout must also work offline.
     } finally {
-      for(const k of [...sealedKeys(),"eucaif.key","eucaif.list"]) localStorage.removeItem(k)
+      localStorage.removeItem('eucaif.list')
       clear()
     }
   })

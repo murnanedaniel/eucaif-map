@@ -8,7 +8,6 @@ import {people,questions,conference} from './directory.js'
 import {person,suppressed,claim} from './person.js'
 import {paper,fact,comparison} from './evidence.js'
 import {question,about} from './discussion.js'
-import {intent} from './intents.js'
 import {search} from './search.js'
 
 const $=s=>document.querySelector(s),aside=$('aside'),content=$('#content'),root=$('#gate')
@@ -28,16 +27,21 @@ async function start(){
     window.onhashchange=reload
     return gate(root,kind,id)
   }
-  const [a,me,intents]=await Promise.all([api('/scene'),api('/me/person'),api('/intents')])
+  const [a,me]=await Promise.all([api('/scene'),api('/me/person')])
   for(const w of a.papers) w.t=w.t.replaceAll(' -- ',' – ')
-  Object.assign(a,{me,intents,person:index(a.people),question:index(a.questions)})
+  Object.assign(a,{me,person:index(a.people),question:index(a.questions)})
   root.hidden=true
   $('main').hidden=false
-  const menu=search(a),map=scene(a,(k,i)=>navigate('#/'+k+'/'+i))
+  const map=scene(a,(k,i)=>navigate('#/'+k+'/'+i))
+  const menu=search(a,()=>filterBy('field',null),open=>{
+    const busy=open||!aside.hidden
+    $('#fact').hidden=busy
+    map.busy(busy)
+  })
   a.highlight=map.highlight
   updateList()
   const owner=me&&a.person[me.id]
-  $('#owner').append(me?.hidden?link('#/hidden','My hidden profile'):owner?me.claimed?route('person',me.id,owner.name):action('Claim your profile',()=>claim(me.id)):link('#/people','Find yourself'))
+  $('#owner').append(me?.hidden?link('#/hidden','My hidden profile'):owner?me.claimed?route('person',me.id,owner.name):action('Claim your profile',()=>claim(me.id)):'')
   $('#counts').textContent=a.people.length+' researchers · '+a.papers.length.toLocaleString('en-GB')+' works'
   let factIndex=0,version=0,state={},current,selection
   function next(){
@@ -46,12 +50,13 @@ async function start(){
   }
   next()
   function save(){
-    history.replaceState({...state,cam:map.snapshot(),sheet:aside.dataset.sheet,scroll:content.scrollTop},'')
+    history.replaceState({...state,query:menu.query(),cam:map.snapshot(),sheet:aside.dataset.sheet,scroll:content.scrollTop},'')
   }
-  function navigate(hash){
+  function navigate(hash,topic){
     save()
-    history.pushState({},'',hash)
-    render()
+    const paper=hash.startsWith('#/paper/')
+    history.pushState({topic,field:paper?state.field:null,sheet:paper&&aside.dataset.sheet==='full'?'full':'half'},'',hash)
+    render(history.state)
   }
   function filterBy(key,value){
     save()
@@ -60,6 +65,7 @@ async function start(){
     const hash=kind==='question'?'#/question/'+id+(next.field==null?'':'/'+next.field):location.hash
     history.pushState(next,'',hash)
     render(history.state)
+    if(key==='year') $('#publications')?.scrollIntoView({block:'start'})
   }
   const toggle=$('#field-toggle')
   function openFields(open){
@@ -71,26 +77,26 @@ async function start(){
   $('#fields').append(...fields)
   async function render(saved={}){
     const v=++version,[kind,id,fieldId]=path()
+    if(kind==='intent'){
+      history.replaceState(null,'','#/')
+      return render()
+    }
     if(publicPage(kind)) return reload()
-    menu.close()
     current=location.hash
-    state={field:saved.field??(kind==='question'&&a.fields[fieldId]?Number(fieldId):null),year:saved.year,bar:saved.bar}
+    state={topic:saved.topic,field:saved.field??(kind==='question'&&a.fields[fieldId]?Number(fieldId):null),year:saved.year,bar:saved.bar}
     openFields(false)
     toggle.textContent=state.field==null?'Fields':'Fields · '+a.fields[state.field].label
     fields.forEach((b,i)=>b.setAttribute('aria-pressed',state.field===i))
     aside.hidden=!kind
+    $('#map-legend').hidden=kind!=='person'
+    menu.restore(saved.query,state.field)
     aside.classList.toggle('wide',kind==='compare'||kind==='questions')
     aside.dataset.sheet=saved.sheet||'half'
     syncSheet()
     content.replaceChildren()
     const filter={state,bar:i=>filterBy('bar',i),field:f=>filterBy('field',f),year:y=>filterBy('year',y)}
     try{
-      if(kind==='intent'||kind==='question'){
-        a.intents=await api('/intents')
-        if(kind==='question') a.question[id]=await api('/questions/'+encodeURIComponent(id))
-        if(v!==version) return
-      }
-      const item=({person:a.person,paper:a.papers,question:a.question,intent:index(a.intents),fact:index(a.facts)})[kind]?.[id]
+      const item=({person:a.person,paper:a.papers,question:a.question,fact:index(a.facts)})[kind]?.[id]
       const pages={about,questions,people,conference,list:library}
       if(me?.hidden) pages.hidden=suppressed
       let indices=item?.bars?.[state.bar]?.papers??item?.papers
@@ -100,7 +106,6 @@ async function start(){
         if(indices.some(i=>!a.papers[i])) throw Error('Paper unavailable')
       }
       if(kind==='paper'&&item) indices=[item.i,...item.near]
-      if(kind==='intent') indices=a.question[item?.question_id]?.papers||[]
       filter.indices=indices?.filter(i=>{
         const w=a.papers[i]
         return (state.field==null||w.f===state.field)&&(!state.year||w.y===state.year)
@@ -113,12 +118,12 @@ async function start(){
       if(!item&&!Object.hasOwn(pages,kind)&&kind!=='compare') throw Error('This selection is unavailable.')
       content.append(empty('Loading…'))
       const view=kind==='person'?person(a,item,filter):kind==='paper'?await paper(a,item):
-        kind==='question'?question(a,item,filter):kind==='intent'?intent(item,a):
+        kind==='question'?question(a,item,filter):
         kind==='fact'?fact(a,item,filter):kind==='compare'?await comparison(a,indices):pages[kind](a)
       if(v!==version) return
       content.replaceChildren(view)
       content.scrollTop=saved.scroll||0
-      if(!content.inert) (kind==='people'?content.querySelector('input'):content).focus({preventScroll:true})
+      if(!menu.visible()&&!content.inert) (kind==='people'?content.querySelector('input'):content).focus({preventScroll:true})
     }catch(error){
       if(v===version) content.replaceChildren(empty(error.message),button('Retry',()=>render(saved)))
     }
@@ -127,10 +132,9 @@ async function start(){
   document.addEventListener('click',e=>{
     const link=e.target.closest('a[href^="#/"]')
     if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey) return
-    e.preventDefault();navigate(link.hash)
+    e.preventDefault();navigate(link.hash,link.topic)
   })
   document.onkeydown=e=>{
-    if(document.querySelector('dialog[open]')) return
     if(e.key==='Escape'){
       if(toggle.getAttribute('aria-expanded')==='true') openFields(false)
       else if(menu.visible()) menu.close()

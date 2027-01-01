@@ -31,7 +31,7 @@ export async function gate(root,kind,id){
     const path='/invite/'+encodeURIComponent(id)
     const p=await api(path)
     root.replaceChildren(h('h1',p.name),empty(p.aff),h('p',counts(p.papers,p.small)),
-      ...(p.unexplored.length?[h('section',empty('No recorded shared paper with 30 authors or fewer.'),connection(p,p.unexplored[0]))]:[]),
+      ...(p.unexplored.length?[h('section',empty('Close to your recent work, and no sign that you know each other.'),connection(p,p.unexplored[0]))]:[]),
       action('Claim my profile',async()=>{
         await api(path+'/claim','POST')
         root.textContent='If the address is still valid, a link is on its way. It can take a few minutes.'

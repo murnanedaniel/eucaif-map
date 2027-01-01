@@ -1,6 +1,6 @@
-import {h,box,el,api,button,empty,source,section,route,qlink,papers,fieldName} from './ui.js'
+import {h,box,el,api,button,empty,source,section,route,qlink,papers,fieldName,linkedAuthors,paperMeta} from './ui.js'
 
-import {add,author,byline,compare} from './library.js'
+import {add,compare} from './library.js'
 
 let pinned
 const terms=s=>s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)||[]
@@ -11,7 +11,7 @@ export function shared(a,b){
 const detail=i=>api('/papers/'+i)
 function abstract(s,common){
   if(!s) return empty('No abstract available.')
-  return h('p',common?s.split(/([\p{L}\p{N}]+)/gu).map(w=>common.has(w.toLowerCase())?h('u',w):w):s)
+  return h('p',common?s.split(/([\p{L}\p{N}]+)/gu).map(w=>common.has(w.toLowerCase())?h('mark',w):w):s)
 }
 function sources(links){
   return box('links',links.map(url=>source(url,url.includes('arxiv.org')?'arXiv':url.includes('inspirehep.net')?'INSPIRE':'Conference')))
@@ -21,20 +21,13 @@ export async function comparison(a,indices){
   const common=shared(...data.map(d=>d.abstract||''))
   return box('',h('h1','Compare abstracts'),box('columns',indices.map((i,k)=>{
     const w=a.papers[i],d=data[k]
-    return box('',h('strong',route('paper',i,w.t)),empty(w.y+' · '+byline(w).join('')),
+    return box('',h('strong',route('paper',i,w.t)),paperMeta(a,w),
       abstract(d.abstract,common),sources(d.links),box('links',add('paper:'+w.id)))
   })),button('End comparison',()=>history.back()))
 }
 export async function paper(a,w){
   const d=await detail(w.i)
   const authors=d.authors.length?d.authors:w.a
-  const normal=name=>name.split(/,\s*/).reverse().join(' ').toLowerCase()
-  const remaining=new Set(w.c)
-  const names=byline(w,authors,name=>{
-    const pid=w.c.find(id=>normal(a.person[id].name)===normal(name))
-    remaining.delete(pid)
-    return pid?route('person',pid,author(name)):author(name)
-  })
   const pin=box('links')
   function update(){
     pin.replaceChildren(add('paper:'+w.id))
@@ -46,8 +39,7 @@ export async function paper(a,w){
   }
   update()
   return box('',h('h1',w.t),box('meta',w.y,' · ',fieldName(a,w.f),' · ',w.k),
-    h('p',names),remaining.size?box('links',[...remaining].map(id=>route('person',id,author(a.person[id].name)))):'',
-    pin,abstract(d.abstract),sources(d.links),
+    h('p',linkedAuthors(a,w,authors)),d.affiliation&&empty(d.affiliation),sources(d.links),pin,abstract(d.abstract),
     w.q?.length?section('Questions',w.q.map(id=>h('p',qlink(a.question[id])))):'',
     w.near.length?section('Nearest papers',papers(a,w.near)):'')
 }
@@ -55,7 +47,7 @@ export async function paper(a,w){
 export function limits(a){
   return a.meta.caveats.length?section('Limits',a.meta.caveats.map(s=>h('p',s))):''
 }
-export function fact(a,f,filter){
+export function fact(a,f,filter,heading=true){
   const chart=box('chart'),max=Math.max(1,...f.bars.map(b=>b.n))
   const table=el('table',{className:'sr'},h('caption','Linked works'),h('tr',h('th','Group'),h('th','Count')))
   f.bars.forEach(({label,n,of},i)=>{
@@ -66,7 +58,7 @@ export function fact(a,f,filter){
     chart.append(b)
     table.append(h('tr',h('th',label),h('td',count)))
   })
-  return box('',h('h1',f.text),h('p',f.detail),f.bars.length?[chart,table]:'',
+  return box('',heading&&h('h1',f.text),h('p',f.detail),f.bars.length?[chart,table]:'',
     filter.state.bar!=null&&button('Clear filter',()=>filter.bar(null)),
     filter.indices.length?section('Linked works · '+filter.indices.length,papers(a,filter.indices)):empty('No linked works in this selection.'),limits(a))
 }

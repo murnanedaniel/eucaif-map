@@ -107,7 +107,7 @@ export function scene(a,go,backdrop=false){
   }
   const firstEnd=Math.ceil(cam.t)
   let growth=reduced.matches?1:0,bright,endpoint,targets=[]
-  let width,height,dpr,scale,hover,focus,related,members,links,anim,pausedUntil=0,dirty=true
+  let width,height,dpr,scale,hover,focus,related,members,links,anim,busy=false,pausedUntil=0,dirty=true
   let last=performance.now(),start=last,previous=new Set(),boxes=[],obstacles=[]
   const pointers=new Map()
   let room,fit=[]
@@ -246,7 +246,7 @@ export function scene(a,go,backdrop=false){
     const dt=clamp(now-last,0,80);last=now
     const depth=reduced.matches||related?1:clamp((now-start)/1200,0,1)
     growth=depth*(2-depth)
-    if(!cam.paused&&!related&&!pointers.size&&now>pausedUntil){
+    if(!cam.paused&&!busy&&!related&&!pointers.size&&now>pausedUntil){
       cam.t=advance(cam.m,cam.t,dt/(cam.t<firstEnd?15000:30000))
       dirty=true
     }
@@ -349,6 +349,10 @@ export function scene(a,go,backdrop=false){
   $('#pause').onclick=()=>{cam.paused=!cam.paused;pausedUntil=0;pause()}
   pause()
   return {
+    busy(value){
+      if(busy&&!value) pausedUntil=0
+      busy=value
+    },
     highlight(id,indices){
       endpoint=id;bright=indices&&new Set(indices);dirty=true
     },
@@ -372,7 +376,7 @@ export function scene(a,go,backdrop=false){
       }
       if(links) for(const [id] of links) members.add(id)
       fit=targets.concat(people.filter(p=>p===focus||links?.has(p.id)))
-      if(restore){cam=structuredClone(restore);pause()}
+      if(restore){cam={...structuredClone(restore),paused:cam.paused};pause()}
       else {
         const target=framing(fit,cam.m,scale,width,height,room)
         if(reduced.matches) Object.assign(cam,target)

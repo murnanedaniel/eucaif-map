@@ -16,22 +16,12 @@ export const source = (href,label) => /^https?:\/\//i.test(href) ?
   el('a',{href,target:'_blank',rel:'noopener noreferrer'},label,' ↗') : label
 export const button = (label,onclick,className='') => el('button',{type:'button',onclick,className},label)
 export const submit = label => el('button',{type:'submit',className:'primary'},label)
-export const input = (placeholder,maxLength,required=true) => el('input',{placeholder,maxLength,required})
 export const area = (placeholder,maxLength,required=true) => el('textarea',{placeholder,maxLength,required})
 export const field = (label,control) => el('label',{className:'field'},label,control)
-export const select = (name,options,value='') => el('select',{'aria-label':name},
-  options.map(([id,label]) => el('option',{value:id,selected:id===value},label)))
-export const date = ts => ts ? new Date(ts).toLocaleDateString('en-GB',{dateStyle:'medium'}) : 'Never'
-export const token = () => localStorage.getItem('eucaif.key')
-export const refresh = () => window.dispatchEvent(new Event('hashchange'))
-export const go = path => location.hash === path ? refresh() : location.hash = path
-
 export async function api(path,method='GET',body) {
   const publicRoute=path.startsWith('/invite/') || path==='/login-link'
   const gated=config.supabaseUrl && !publicRoute
-  const key=/^\/(intents|questions|ledger|me(?:\/export)?$)/.test(path) && token()
   const headers = {}
-  if (key) headers.Authorization = 'Bearer '+key
   if (body) headers['Content-Type']='application/json'
   async function request(rejected){
     if(gated) headers['X-Access-Token']=await accessToken(rejected)
@@ -41,10 +31,6 @@ export async function api(path,method='GET',body) {
     } catch {throw new Error(unavailable)}
   }
   let response=await request()
-  if(response.status===401 && key && method==='GET' && !path.startsWith('/me')){
-    delete headers.Authorization
-    response=await request()
-  }
   if(gated && response.status===401) response=await request(headers['X-Access-Token'])
   if(response.status>=500 || response.status===408) throw new Error(unavailable)
   const result = response.status===204 ? null : await response.json().catch(()=>null)
@@ -56,17 +42,6 @@ export async function api(path,method='GET',body) {
   }
   if(result===null && path!=='/me/person') throw new Error(unavailable)
   return result
-}
-let starting
-export async function ensureMember() {
-  if (!token()) {
-    starting ??= api('/me','POST').then(m=>localStorage.setItem('eucaif.key',m.token)).finally(()=>starting=null)
-    await starting
-  }
-}
-export async function write(path,body,method='POST') {
-  await ensureMember()
-  return api(path,method,body)
 }
 export function form(action,...children) {
   const status = el('div',{role:'status'})
@@ -100,18 +75,10 @@ export function action(label,fn,cls='') {
   wrapper.className='action'
   return wrapper
 }
-export function download(filename,data) {
-  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
-  el('a',{href:url,download:filename}).click()
-  setTimeout(()=>URL.revokeObjectURL(url),1000)
-}
 export const empty = text => box('quiet',text)
-export const notice = () => token() ? '' : empty('Posting or following starts an anonymous profile on this device.')
 export const route=(kind,id,label)=>link('#/'+kind+'/'+encodeURIComponent(id),label)
 export const qlink=q=>route('question',q.id,q.title)
 export const plink=p=>route('person',p.id,p.name)
-export const ilabel=i=>i.mode==='sealed'?'Somebody is working on something near this question':i.title
-export const ilink=i=>route('intent',i.id,ilabel(i))
 export const section=(title,...content)=>h('section',h('h2',title),content)
 export const fieldName=(a,f)=>el('span',{className:'f'+f},a.fields[f].label)
 export function paged(rows,render,n=50){
@@ -126,7 +93,49 @@ export function paged(rows,render,n=50){
   more.click()
   return list
 }
-export const papers=(a,indices,extra)=>paged(indices,i=>{
+function authorParts(name){
+  const parts=name.trim().split(/\s+/)
+  if(name.includes(',')) return name.split(',')
+  // Some records store surname first followed by initials only.
+  if(parts.length>1&&/^(?:\p{Lu}\.?){1,4}$/u.test(parts.at(-1))) return [parts.slice(0,-1).join(' '),parts.at(-1)]
+  return [parts.pop(),parts.join(' ')]
+}
+export function author(name){
+  const [family,given]=authorParts(name)
+  const initials=given?.match(/(?:^|[\s.-])\p{L}/gu)?.map(x=>x.trim().replace(/[.-]/g,'').toUpperCase()).join('')
+  return [family,initials].filter(Boolean).join(' ')
+}
+export function byline(w,names=w.a,render=author){
+  const shown=names.slice(0,6),more=Math.max(w.n,names.length)-shown.length
+  return [...shown.flatMap((name,i)=>[i?', ':'',render(name)]),more>0?' + '+more+' more':'']
+}
+
+export const tokens=text=>text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'')
+  .replaceAll('ø','o').replaceAll('ß','ss').replaceAll('æ','ae').replaceAll('ł','l').match(/[\p{L}\p{N}]+/gu)||[]
+
+export function linkedAuthors(a,w,names=w.a){
+  const identity=name=>{
+    const [family,given]=authorParts(name)
+    return tokens(family).join(' ')+'|'+(tokens(given||'')[0]?.[0]||'')
+  }
+  const match=name=>w.c.find(id=>a.person[id]&&identity(a.person[id].name)===identity(name))
+  const shown=new Set()
+  const result=byline(w,names,name=>{
+    const id=match(name)
+    if(id) shown.add(id)
+    return id?route('person',id,author(name)):author(name)
+  })
+  // Scene rows contain only the first six authors; remaining fellows belong
+  // to the collapsed author list. Full paper records use the same cutoff.
+  const hasMore=Math.max(w.n,names.length)>6
+  for(const id of new Set(w.c)) if(hasMore&&!shown.has(id)&&a.person[id]){
+    shown.add(id)
+    result.push(' · ',route('person',id,author(a.person[id].name)))
+  }
+  return result
+}
+export const paperMeta=(a,w)=>box('meta',w.y,' · ',fieldName(a,w.f),' · ',linkedAuthors(a,w))
+export const papers=(a,indices,extra,pageSize)=>paged(indices,i=>{
   const w=a.papers[i]
-  return h('article',box('meta',w.y,' · ',fieldName(a,w.f)),route('paper',i,w.t),extra?.(w))
-})
+  return h('article',route('paper',i,w.t),paperMeta(a,w),extra?.(w))
+},pageSize)

@@ -1,7 +1,7 @@
 import {h,box,el,form,area,submit,field,action,button,api,source,empty,section,plink,papers} from './ui.js'
 
-import {connections,counts} from './connections.js'
-import {add,signOut} from './library.js'
+import {connections,counts,surname} from './connections.js'
+import {listButton,signOut} from './library.js'
 
 export function timeline(counts,a,p,filter){
   const years=Object.keys(counts).filter(Number).map(Number)
@@ -80,11 +80,18 @@ const roles={'EuCAIF Fellows':'EuCAIF fellow','EuCAIF Junior Fellows':'EuCAIF ju
   'EuCAIF Management board':'EuCAIF management board member'}
 export function person(a,p,filter){
   const own=p.id===a.me?.id,me=a.me
-  const root=box('',h('h1',p.name),p.aff&&h('p',p.aff),
+  const topic=filter.state.topic,indices=topic?.indices.filter(i=>p.papers.includes(i))
+  const inspire=p.recid?'https://inspirehep.net/authors/'+p.recid:
+    'https://inspirehep.net/authors?q='+encodeURIComponent(p.bai||p.name)
+  const root=box('',box('row links',h('h1',p.name),listButton('Add '+surname(p)+' to my list',['person:'+p.id])),
+    p.aff&&h('p',p.aff),box('links',source(inspire,'INSPIRE'),p.orcid&&source('https://orcid.org/'+p.orcid,'ORCID')),
+    indices?.length?section('On '+topic.q,papers(a,indices)):'',
+    p.topics?.length?section('Works on',p.topics.slice(0,4).join(' · ')):'',
     empty([...p.roles.map(r=>roles[r]||r),...p.themes].filter(Boolean).join(' · ')),
     ...profile(),
     p.total?h('details',h('summary',counts(p.total,p.small)),empty('The map excludes records with more than 30 authors and merges duplicate proceedings. Owners can hide incorrect matches.')):empty('No records matched'),
-    timeline(p.by_year,a,p,filter),...connections(a,p),box('links',add('person:'+p.id)))
+    p.excluded>0&&empty(p.excluded+(p.excluded===1?' paper by someone with a similar name was removed.':' papers by people with a similar name were removed.')),
+    timeline(p.by_year,a,p,filter))
   function profile(){
     if(!p.claimed) return [empty('Built from public INSPIRE and eucaif.org records. Not yet claimed.'),
       ...(own?[action('Claim my profile',()=>claim(p.id),'primary'),signOut()]:[])]
@@ -95,27 +102,33 @@ export function person(a,p,filter){
       ...(p.links||[]).map(url=>h('p',source(url,url))),
       ...(own?[edit(me),signOut()]:[])]
   }
-  root.append(h('details',h('summary','Report a mistake'),empty('If this is your profile, sign in and claim it. Use Hide paper under Publications to remove an incorrect match.')))
+  root.append(h('details',h('summary','Report a mistake'),own?
+    empty('Claim your profile, then use Hide paper under Publications to remove an incorrect match.'):
+    source(inspire,p.recid?'Check the source record on INSPIRE':'Find this author on INSPIRE')))
   const list=box(''),search=el('input',{type:'search',placeholder:'Filter publications','aria-label':'Filter publications'})
-  function draw(){
+  function draw(all=false){
     const matches=filter.indices.filter(i=>a.papers[i].t.toLowerCase().includes(search.value.trim().toLowerCase()))
+    matches.sort((i,j)=>a.papers[j].y-a.papers[i].y)
     const hide=w=>action('Hide paper',async()=>{
       if(!confirm('Hide this paper from your profile?')) return
       const {note,looking_for,offers,links,hidden_papers}=me
       await api(path,'PUT',{note,looking_for,offers,links,hidden_papers:[...hidden_papers,w.id]})
       location.reload()
     })
-    const rows=papers(a,matches,own&&me.claimed?hide:undefined)
-    list.replaceChildren(empty(matches.length+' publications'),rows)
+    const rows=papers(a,all?matches:matches.slice(0,10),own&&me.claimed?hide:undefined,matches.length)
+    list.replaceChildren(empty(matches.length+(matches.length===1?' publication':' publications')),rows)
+    if(!all&&matches.length>10) list.append(button('Show all',()=>draw(true)))
   }
-  search.oninput=draw
-  if(p.coauthors.length) root.append(section('Co-authors in EuCAIF',empty('Solid on the map.'),p.coauthors.map(c=>
-    h('details',h('summary',a.person[c.id].name,' · ',c.n),plink(a.person[c.id]),papers(a,c.papers)))))
+  search.oninput=()=>draw()
+  if(own) root.append(...connections(a,p))
   if(p.papers.length){
     draw()
-    root.append(section('Publications',search,list))
+    const publications=section('Publications',search,list)
+    publications.id='publications'
+    root.append(publications)
   }
-  if(p.recid||p.orcid) root.append(h('p',p.recid&&source('https://inspirehep.net/authors/'+p.recid,'INSPIRE'),' ',
-    p.orcid&&source('https://orcid.org/'+p.orcid,'ORCID')))
+  if(p.coauthors.length) root.append(section('Co-authors in EuCAIF',empty('Solid on the map.'),p.coauthors.map(c=>
+    h('details',h('summary',a.person[c.id].name,' · ',c.n),plink(a.person[c.id]),papers(a,c.papers)))))
+  if(!own) root.append(...connections(a,p))
   return root
 }

@@ -21,13 +21,14 @@
     <kbd>/</kbd>
     <div id="results" hidden></div>
   </div>
-  <div id="account"><div id="list"></div><div id="owner"></div></div>
+  <div id="account"><nav id="navigation" aria-label="Main"><a href="#/people">People</a><a href="#/questions">Questions</a><a href="#/conference">Facts</a><a href="#/about">About</a></nav><div id="list"></div><div id="owner"></div></div>
   <footer>
     <div id="counts"></div>
     <div id="fact"></div>
     <button id="field-toggle" aria-expanded="false" aria-controls="fields">Fields</button>
     <div id="fields"></div>
   </footer>
+  <div id="map-legend" class="quiet" hidden>solid: co-authors, dashed: people to talk to</div>
   <div id="motion"><canvas id="axes" aria-hidden="true"></canvas><button id="pause">Pause</button></div>
   <aside hidden>
     <nav><button id="handle" aria-label="Resize inspector"></button><button id="close">Close</button></nav>

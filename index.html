@@ -3,41 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://eucaif-map.onrender.com https://zyqcmwykwxnrtmmjvjlx.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>EuCAIF map</title>
-<link rel="stylesheet" href="./fonts/fonts.css">
-<link rel="stylesheet" href="./style.css">
-<script type="module" src="./main.js"></script>
+<title>EuCAIF map has moved</title>
+<script>
+localStorage.removeItem('eucaif.session')
+location.replace('https://eucaifmap.onrender.com/'+location.hash)
+</script>
+<noscript><meta http-equiv="refresh" content="0;url=https://eucaifmap.onrender.com/"></noscript>
 </head>
-<body>
-<canvas id="cloud" aria-hidden="true"></canvas>
-<canvas id="overlay" aria-label="Research map. Search or use the people links to explore."></canvas>
-<main hidden>
-  <div id="search">
-    <header>
-      <a href="#/" id="brand">EuCAIF map</a>
-      <div id="query"><input type="search" autocomplete="off" maxlength="2000" aria-label="Find a person or a topic" placeholder="Find a person or a topic" aria-controls="results"></div>
-      <div id="landing" hidden></div>
-    </header>
-    <aside hidden>
-      <nav><button id="back">Back</button><button id="handle" aria-label="Resize panel"></button><button id="close" aria-label="Close" title="Close"></button></nav>
-      <div id="results" hidden></div>
-      <div id="content" tabindex="-1"></div>
-    </aside>
-  </div>
-  <div id="account"><div id="mode" role="group" aria-label="Map view"><button id="papers-mode" aria-pressed="true">Papers</button><button id="people-mode" aria-pressed="false">People</button></div><a href="#/about">About</a><div id="list"></div><div id="owner"></div></div>
-  <div id="card" hidden></div>
-  <footer>
-    <div id="map-legend" hidden><span>Co-authors</span><span>Suggestions</span><span>Acquaintances</span></div>
-    <div id="counts"></div>
-    <button id="field-toggle" aria-expanded="false" aria-controls="fields">Fields</button>
-    <div id="fields"></div>
-    <div id="tools"><button id="zoom-in"></button><button id="zoom-out"></button><button id="reset"></button><button id="pause"></button></div>
-  </footer>
-  <ul id="people-links" class="sr" aria-label="All people"></ul>
-</main>
-<div id="gate" role="status">Loading…</div>
-</body>
+<body><p>The EuCAIF map has moved to <a href="https://eucaifmap.onrender.com/">eucaifmap.onrender.com</a>.</p></body>
 </html>

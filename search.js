@@ -52,7 +52,8 @@ export function search(a,clearField,visibility=()=>{}){
       name.className='hit search-person f'+(p.main?.[0]??7)
       name.replaceChildren(h('strong',p.name),el('span',{className:'aff'},p.aff||''),
         el('span',{className:'count'},n==null?'':n+(n===1?' paper':' papers')))
-      if(w){
+      if(hit?.entry) name.append(el('span',{className:'best',textContent:hit.entry}))
+      else if(w){
         if(hit?.papers.length) name.topic={q,indices:hit.papers}
         name.append(el('span',{className:'best'},w.t))
       }

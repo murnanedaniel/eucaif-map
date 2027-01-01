@@ -7,6 +7,7 @@ import {library,updateList} from './library.js'
 import {mainFields,inField} from './people.js'
 import {person,suppressed,claim} from './person.js'
 import {paper,about,comparison} from './evidence.js'
+import {lately} from './entries.js'
 import {search} from './search.js'
 
 const $=s=>document.querySelector(s),aside=$('aside'),content=$('#content'),root=$('#gate')
@@ -35,10 +36,14 @@ async function start(){
   const map=scene(a,(k,i)=>navigate('#/'+k+'/'+encodeURIComponent(i)))
   const landing=$('#landing')
   landing.textContent=a.people.length+' people and '+a.papers.length.toLocaleString('en-GB')+' papers in AI for fundamental physics.'
+  const recent=lately(a.people)
+  if(recent) landing.append(recent)
   landing.hidden=!!path()[0]||!!history.state?.query
   const dismiss=()=>{landing.hidden=true}
   $('#overlay').addEventListener('pointerdown',dismiss,{once:true})
-  for(const event of ['click','keydown','wheel','input']) document.addEventListener(event,dismiss,{once:true})
+  for(const event of ['click','input']) document.addEventListener(event,dismiss,{once:true})
+  $('#overlay').addEventListener('wheel',dismiss,{once:true})
+  document.addEventListener('keydown',e=>{if(e.key==='Escape') dismiss()})
   $('#query').prepend(icon('search'))
   $('#back').prepend(icon('back'))
   tool($('#close'),'close','Close')
@@ -50,6 +55,7 @@ async function start(){
     if(open&&aside.dataset.sheet==='collapsed') resizeSheet('half')
     map.busy(!aside.hidden)
   })
+  a.entryLinks=map.entryLinks
   a.highlight=map.highlight
   a.matches=map.matches
   const directory=[]
@@ -63,7 +69,7 @@ async function start(){
   updateList()
   const owner=me&&a.person[me.id]
   $('#owner').append(me?.hidden?link('#/hidden','My hidden profile'):owner?me.claimed?personLink(owner):action('Claim your profile',()=>claim(me.id)):'')
-  if(owner&&!me.hidden) directory.at(-1).anchor.textContent=owner.name.split(' ')[0]
+  if(owner&&me.claimed&&!me.hidden) directory.at(-1).anchor.textContent=owner.name.split(' ')[0]
   document.addEventListener('focusin',e=>{
     if(e.target.hash?.startsWith('#/people/')) map.preview(decodeURIComponent(e.target.hash.slice(9)))
   })

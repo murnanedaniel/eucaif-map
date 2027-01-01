@@ -46,7 +46,9 @@ header,#gate{padding:24px}
 #query{position:relative;margin-top:16px;max-width:344px}
 #query svg{position:absolute;left:12px;top:14px;color:var(--secondary);pointer-events:none}
 #query input{padding-left:40px;height:48px}
-#landing{margin-top:16px;color:var(--secondary)}
+#landing{margin-top:16px;color:var(--secondary);max-height:calc(100dvh - 220px);overflow:auto;padding:0 8px;margin-inline:-8px}
+#landing section{color:var(--text)}
+#landing .quiet{margin:0}
 nav,.row{justify-content:space-between}
 nav{flex:none;padding:0 16px;margin:-8px 0 8px;color:var(--secondary);font-size:14px}
 #back{gap:0;padding-right:8px}
@@ -67,16 +69,17 @@ body:has(#search .wide) footer{visibility:hidden}
 footer{bottom:16px;padding-right:168px}
 #fields,#map-legend{flex-wrap:wrap;gap:0 16px}
 #fields button{min-height:28px}
-#fields button[aria-pressed]::before,.search-person::before,.connection summary::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--dot);flex:none}
+#fields button[aria-pressed]::before,.search-person::before,.near .hit::before,.connection summary::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--dot);flex:none}
 #fields:has([aria-pressed=true]) [aria-pressed=false]::before{background:#B9C1C6}
 #tools{position:absolute;bottom:0;right:0}
 #counts,#map-legend{width:100%;color:var(--secondary)}
 #map-legend span::before{content:'';display:inline-block;width:20px;border-top:2px solid;margin-right:4px;vertical-align:middle}
 #map-legend span:nth-child(2)::before{border-top-style:dashed}
 #map-legend span:last-child::before{border-top-style:dotted}
-#card{width:min(264px,100vw - 24px);padding:16px;pointer-events:none}
+#card{width:min(264px,100vw - 24px);padding:16px;pointer-events:none;overflow:auto}
+#card:has(div:nth-child(5)){width:min(440px,100vw - 24px)}
 #card div:first-child{font-size:16px;color:var(--text);font-weight:600}
-#card div:nth-child(3){margin-top:8px}
+#card div+div{white-space:pre-line;margin-top:8px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #people-links{list-style:none;padding:0}
 #people-links:focus-within{clip-path:none;height:auto;overflow:auto;white-space:normal;z-index:3;padding:16px}
@@ -86,18 +89,33 @@ footer{bottom:16px;padding-right:168px}
 .search-person:hover strong,.paper-row:hover>span:last-child>span:first-child{text-decoration:underline}
 .hit{display:grid;margin:0 -8px;padding:8px;border-radius:8px;align-items:baseline}
 .search-person{grid-template-columns:8px minmax(0,max-content) minmax(0,1fr) max-content;gap:0 8px}
-.search-person::before,.connection summary::before{align-self:start;margin-top:8px}
+.search-person::before,.near .hit::before,.connection summary::before{align-self:start;margin-top:8px}
 .search-person strong,.aff,.best{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .best{grid-column:2/-1}
 .count{justify-self:end}
 .links{gap:8px 16px;flex-wrap:wrap;font-size:14px}
 .links .bookmark{margin-left:auto}
 .words{font-size:18px;line-height:1.45}
+#search:has(#content:not([hidden]) .words),.profile:has(.words) h2{font-size:14px}
+#search:has(#content:not([hidden]) .words) input,.profile:has(.words) textarea{font-size:18px}
+body:has(.profile .words) #card div:first-child{font-size:14px}
+.compose,.entry+.entry{margin-top:16px}
+.compose textarea{padding:4px 0;min-height:36px;max-height:240px;field-sizing:content;background:none}
+.compose button:disabled{color:var(--secondary);background:var(--bg)}
+.entry .links,.responses,.near{color:var(--secondary);font-size:14px;gap:4px 12px}
+.responses a{text-decoration:underline}
+.responses .action{display:inline-block;margin-right:8px}
+.responses a+form{margin-left:8px}
+.responses button{justify-content:start;flex-wrap:wrap;gap:0 8px}
+.responses button span{width:100%}
+.near:not(:empty){margin-top:12px}
+.near h2{font-size:14px;margin:0}
+.near strong{color:var(--text)}
 .tabs{gap:24px;border-bottom:1px solid var(--line);scroll-margin-top:8px}
 .tabs button{height:44px;color:var(--secondary);border-radius:0}
 .tabs [aria-pressed=true]{color:var(--text);box-shadow:inset 0 -2px}
-.connection summary{grid-template-columns:8px 1fr;column-gap:8px;list-style:none}
-.connection summary>*{grid-column:2;margin:0}
+.connection summary,.near .hit{grid-template-columns:8px 1fr;column-gap:8px;list-style:none}
+.connection summary>*,.near .hit>*{grid-column:2;margin:0}
 .connection summary span{margin-top:4px}
 .connection summary:hover strong{text-decoration:underline}
 .pair{display:grid;gap:8px;margin:0 0 16px 16px}
@@ -133,13 +151,13 @@ input[type=checkbox]{accent-color:var(--text);width:16px;height:16px;flex:none}
   #search,#search:has(.wide){top:8px;left:8px;width:calc(100vw - 16px)}
   header{padding:12px 16px}
   #query{margin-top:8px;max-width:none}
-  #landing{margin-top:8px;font-size:14px}
+  #landing{margin-top:8px;font-size:14px;max-height:36dvh}
+  #landing section{margin-top:12px;font-size:16px}
   #account{z-index:2;top:12px;left:168px;right:20px;gap:8px;flex-wrap:nowrap}
   #account a{display:flex;align-items:center;white-space:nowrap}
   #owner{min-width:0;overflow:hidden}
   #owner a{display:block;line-height:44px;text-overflow:ellipsis;overflow:hidden}
   #mode{position:fixed;left:16px;top:128px}
-  body:has(#landing:not([hidden])) #mode{top:180px}
   aside{position:fixed;bottom:0;left:0;width:100%;height:50dvh;background:white;box-shadow:var(--shadow);border-radius:12px 12px 0 0}
   aside[data-sheet=full]{height:calc(100dvh - 184px)}
   aside[data-sheet=collapsed]{height:96px;overflow:hidden}
@@ -170,7 +188,10 @@ input[type=checkbox]{accent-color:var(--text);width:16px;height:16px;flex:none}
 @media(max-width:360px){
   #account{left:164px;gap:8px;right:20px}
   #account:has(#list a) #owner{position:fixed;right:16px;top:132px;max-width:112px;background:var(--bg);border-radius:8px;padding:0 8px}
-  body:has(#landing:not([hidden])) #account:has(#list a) #owner{top:184px}
+  body:has(#landing:not([hidden])) #account:has(#list a) #owner{position:static}
 }
 #owner form,#owner .action{margin:0}
 #owner button[type=submit]{width:auto;min-height:36px;padding:0 14px;font-size:14px;border-radius:8px;background:var(--ink,#1D2528);color:white}
+.responses:not(.joined) button[type=submit]{min-height:36px;padding:0 14px;border-radius:8px;background:var(--bg);color:var(--text);font-weight:600;width:auto}
+.responses:not(.joined) button[type=submit]:hover{background:#E3E7EA}
+.compose.more .quiet{display:none}

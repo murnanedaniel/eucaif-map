@@ -51,7 +51,7 @@ export function form(action,...children) {
     if (node.inert) return
     node.inert=true
     const primary=node.querySelector('button[type=submit]')
-    const label=primary?.textContent
+    const label=primary&&[...primary.childNodes]
     if(primary) primary.textContent='Working…'
     status.className='quiet'
     status.textContent=primary?'':'Working…'
@@ -62,7 +62,7 @@ export function form(action,...children) {
       if(error.message===unavailable) status.append(' ',button('Retry',()=>node.requestSubmit()))
     }
     finally {
-      if(primary?.textContent==='Working…') primary.textContent=label
+      if(primary?.textContent==='Working…') primary.replaceChildren(...label)
       node.inert=false
     }
   }

@@ -115,7 +115,7 @@ export function scene(a,go,backdrop=false){
     one.neighbours.add(other);other.neighbours.add(one)
     edges.push({a:one,b:other,alpha:.18+Math.min(.3,.07*Math.log2(n))})
   }
-  const ranked=people.slice().sort((a,b)=>(b.person.papers?.length||0)-(a.person.papers?.length||0))
+  const ranked=people.slice().sort((a,b)=>!!b.person.entries?.length-!!a.person.entries?.length||(b.person.papers?.length||0)-(a.person.papers?.length||0))
   const regions=a.regions.map(r=>({p:r.p,title:r.label,region:true,n:r.n}))
   const paint=painter(canvas,points,[...palette,'#9AA5AB'])
   let peopleView=false,mix=0,over=false,matches,field,keyboard
@@ -141,6 +141,10 @@ export function scene(a,go,backdrop=false){
     }
     ctx.setTransform(dpr,0,0,dpr,0,0)
     scale=Math.min(width*(mobile.matches ? .64 : .5),height*.52)
+    if(!backdrop){
+      const mode=$('#mode')
+      mode.style.top=mobile.matches?($('#search').getBoundingClientRect().bottom+8)+'px':''
+    }
     const next=viewport(width,height,mobile.matches,s=>$(s).getBoundingClientRect())
     if(fit.length&&room&&(room.left!==next.left||room.right!==next.right||room.bottom!==next.bottom||room.top!==next.top)){
       anim=null
@@ -154,11 +158,19 @@ export function scene(a,go,backdrop=false){
   const observer=new ResizeObserver(resize)
   for(const s of ['body','#gate','#search','footer','aside','#account','#mode']) observer.observe($(s))
   resize()
+  function measureEntry(o){
+    const first=o.person.entries?.[0]?.text
+    const chars=Array.from(first?.split(/\r?\n/,1)[0]||'')
+    o.snippet=chars.slice(0,42).join('')+(chars.length>42?'…':'')
+    ctx.font=o.font
+    o.snippetWidth=o.snippet?ctx.measureText(o.snippet).width:0
+  }
   function measure(){
     for(const o of [...people,...regions]){
       o.font='500 14px "IBM Plex Sans",sans-serif'
       ctx.font=o.font
       o.w=ctx.measureText(o.title).width
+      if(o.person) measureEntry(o)
     }
     dirty=true
   }
@@ -206,8 +218,8 @@ export function scene(a,go,backdrop=false){
       ctx.globalAlpha=1
     }
     for(const p of people) project(p)
-    function line(a,b,style,alpha,width,colour){
-      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo((a.x+b.x)/2-(b.y-a.y)*.08,(a.y+b.y)/2+(b.x-a.x)*.08,b.x,b.y)
+    function line(a,b,style,alpha,width,colour,bend=.08){
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo((a.x+b.x)/2-(b.y-a.y)*bend,(a.y+b.y)/2+(b.x-a.x)*bend,b.x,b.y)
       ctx.setLineDash(style);ctx.lineWidth=width;ctx.strokeStyle=colour;ctx.globalAlpha=alpha
       ctx.stroke()
     }
@@ -215,7 +227,7 @@ export function scene(a,go,backdrop=false){
       const neighbour=active&&(active===o||active.neighbours?.has(o))
       o.match=matches?.has(o.id)
       o.filtered=peopleView&&!inField(o.person,field)
-      if(!peopleView) o.dim=members&&!members.has(o.id)&&o!==focus
+      if(!peopleView) o.dim=members&&!members.has(o.id)&&o!==focus&&!links?.has(o.id)
       else if(o.filtered) o.dim=true
       else if(matches) o.dim=!o.match&&!neighbour
       else if(active) o.dim=!neighbour
@@ -229,6 +241,10 @@ export function scene(a,go,backdrop=false){
       const p=byId.get(id)
       if(!p) continue
       const highlight=id===endpoint||p===active
+      if(shared===false&&baseLinks?.get(id)){
+        const known=baseLinks.get(id)==='known'
+        line(focus,p,known?dotted:solid,.55,1,quiet,-.08)
+      }
       line(focus,p,shared==='known'?dotted:shared?solid:dashed,
         highlight?1:peopleView&&active&&active!==focus ? .16 : shared===true ? .55 : .9,
         highlight?2.5:shared===true?1:1.5,highlight||shared!==true?strong:quiet)
@@ -250,11 +266,18 @@ export function scene(a,go,backdrop=false){
         ctx.lineWidth=1.5;ctx.strokeStyle='#fff';ctx.stroke()
         ctx.globalAlpha=1
       }
-      if(!p.dim) reserve(p.x-radius,p.y-radius,p.x+radius,p.y+radius)
+      const outer=p.person.entries?.length?radius+2.5:radius
+      if(outer>radius){
+        ctx.beginPath();ctx.arc(p.x,p.y,outer,0,2*Math.PI)
+        ctx.globalAlpha=p.dim ? .22 : 1
+        ctx.strokeStyle=text;ctx.lineWidth=1;ctx.stroke()
+        ctx.globalAlpha=1
+      }
+      if(!p.dim) reserve(p.x-outer,p.y-outer,p.x+outer,p.y+outer)
     }
     if(!peopleView&&bright) for(const i of bright) ring(points[i],7,1)
-    if(focus) ring(focus,9,1)
-    if(active&&active!==focus) ring(active,9,1)
+    if(focus) ring(focus,focus.person?.entries?.length?13:9,1)
+    if(active&&active!==focus) ring(active,active.person?.entries?.length?13:9,1)
     function label(o,force=false){
       if(!o||next.has(o)||o.x<0||o.x>width||o.y<0||o.y>height) return false
       ctx.font=o.font
@@ -262,7 +285,8 @@ export function scene(a,go,backdrop=false){
       const count=o.region?5:force?12:peopleView?4:2
       for(let i=0;i<count+(force?1:0);i++){
         const fallback=i===count
-        let x=i===0?o.x+12:i===1?o.x-w-12:o.x-w/2
+        const offset=o.snippet?16:12
+        let x=i===0?o.x+offset:i===1?o.x-w-offset:o.x-w/2
         let y=o.y
         if(o.region){x=clamp(o.x-w/2,10,width-w-10);y+=offsets[i]}
         else if(i>=2){
@@ -288,10 +312,19 @@ export function scene(a,go,backdrop=false){
     if(peopleView){
       label(active,true);label(focus,true)
       for(const o of ranked) if(o.match) label(o,true)
-      for(const o of ranked) if(!o.dim) label(o)
+      let left=6
+      for(const o of ranked) if(!o.dim) label(o,!!o.person.entries?.length&&left-->0)
       ctx.globalAlpha=mix
       for(const r of regions) label(r)
       ctx.globalAlpha=1
+      for(let i=0;i<boxCount;i++){
+        const {x,y,o}=boxes[i],w=o.snippetWidth,baseline=y+24
+        if(!w||x+w>room.right||baseline>room.bottom-10||!free(x,baseline,w,2)) continue
+        reserve(x,baseline-10,x+w,baseline+10)
+        ctx.font=o.font;ctx.lineWidth=4;ctx.strokeStyle=ink
+        ctx.strokeText(o.snippet,x,baseline)
+        ctx.fillStyle=quiet;ctx.fillText(o.snippet,x,baseline)
+      }
       previous=next
       return
     }
@@ -407,17 +440,23 @@ export function scene(a,go,backdrop=false){
     card.hidden=!peopleView||!o
     if(card.hidden) return
     if(shown!==o){
-      const {name,aff,topics}=o.person
+      const {name,aff,topics,entries=[]}=o.person
       card.replaceChildren()
       for(const value of [name,aff,topics?.slice(0,3).join(', ')]) if(value){
         const line=document.createElement('div')
         line.textContent=value;card.append(line)
       }
+      for(const entry of entries){
+        const line=document.createElement('div')
+        line.textContent=(entry.kind==='working'?'Working on':'Thinking about')+'\n'+entry.text
+        card.append(line)
+      }
+      card.scrollTop=0
       shown=o
     }
-    const w=Math.min(264,width-24)
-    card.style.left=clamp(x+16+w>room.right?x-w-16:x+16,room.left,width-w-12)+'px'
-    card.style.top=clamp(y-16,12,Math.max(12,room.bottom-140))+'px'
+    const w=card.offsetWidth||Math.min(264,width-24)
+    card.style.left=clamp(x+16+w>room.right?x-w-16:x+16,Math.min(room.left,width-w-12),width-w-12)+'px'
+    card.style.top=clamp(y-16,12,Math.max(12,room.bottom-(card.offsetHeight||140)))+'px'
   }
   window.addEventListener('pointerdown',()=>{pausedUntil=Infinity})
   for(const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,()=>{
@@ -425,6 +464,7 @@ export function scene(a,go,backdrop=false){
   })
   function interrupt(){
     pausedUntil=performance.now()+12000
+    keepCamera=true
     anim=null;hover=null;showCard()
   }
   function zoom(x,y,ratio){
@@ -434,7 +474,14 @@ export function scene(a,go,backdrop=false){
     cam.y+=(y-height*.48-cam.y)*(1-z/cam.z)
     cam.z=z
   }
-  overlay.onwheel=e=>{e.preventDefault();zoom(e.clientX,e.clientY,Math.exp(-e.deltaY*.0015))}
+  overlay.onwheel=e=>{
+    e.preventDefault()
+    if(!card.hidden&&card.scrollHeight>card.clientHeight){
+      card.scrollTop+=e.deltaY
+      return
+    }
+    zoom(e.clientX,e.clientY,Math.exp(-e.deltaY*.0015))
+  }
   let dragged,tap,pressed
   overlay.onpointerdown=e=>{
     overlay.setPointerCapture(e.pointerId)
@@ -491,7 +538,26 @@ export function scene(a,go,backdrop=false){
   }
   $('#pause').onclick=()=>{cam.paused=!cam.paused;pausedUntil=0;pause()}
   pause()
+  function frameSelection(){
+    const target=framing(fit,cam.m,scale,width,height,room)
+    if(reduced.matches||!growth&&!peopleView) Object.assign(cam,target)
+    else anim={x:cam.x,y:cam.y,z:cam.z,toX:target.x,toY:target.y,toZ:target.z,start:performance.now()}
+  }
+  let baseLinks,keepCamera
   return {
+    entryLinks(person,rows){
+      const o=byId.get(person.id)
+      if(!o) return
+      measureEntry(o)
+      shown=null
+      dirty=true
+      if(focus!==o) return
+      links=new Map(baseLinks)
+      for(const row of rows) links.set(row.id,false)
+      const connected=people.filter(p=>p===focus||links.has(p.id))
+      fit=peopleView?connected.map(p=>p.end):targets.concat(connected)
+      if(rows.length&&!keepCamera) frameSelection()
+    },
     matches(ids){
       matches=ids&&new Set(ids)
       dirty=true
@@ -513,6 +579,7 @@ export function scene(a,go,backdrop=false){
       return saved
     },
     select(kind,id,indices,scope,restore,ties,view){
+      keepCamera=!!restore
       field=scope
       const entering=!peopleView&&view==='people'
       peopleView=view==='people'
@@ -525,7 +592,7 @@ export function scene(a,go,backdrop=false){
       related=indices&&new Set(indices)
       members=related||field!=null?new Set():null
       focus=kind==='person'?byId.get(id):kind==='paper'?points[id]:null
-      links=ties&&new Map(ties)
+      baseLinks=links=ties&&new Map(ties)
       hover=null;anim=null
       bright=endpoint=null
       targets=[]
@@ -545,11 +612,7 @@ export function scene(a,go,backdrop=false){
           Object.assign(cam,framing(fit,cam.m,scale,width,height,room))
         pause()
       }
-      else {
-        const target=framing(fit,cam.m,scale,width,height,room)
-        if(reduced.matches||!growth&&!peopleView) Object.assign(cam,target)
-        else anim={x:cam.x,y:cam.y,z:cam.z,toX:target.x,toY:target.y,toZ:target.z,start:performance.now()}
-      }
+      else frameSelection()
       dirty=true
     }
   }

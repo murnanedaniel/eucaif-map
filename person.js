@@ -1,5 +1,6 @@
 import {h,box,el,form,area,submit,field,action,button,api,source,empty,section,papers} from './ui.js'
 
+import {entries} from './entries.js'
 import {connections,counts} from './connections.js'
 import {add,signOut} from './library.js'
 
@@ -33,7 +34,6 @@ export function timeline(counts,a,p,filter){
 
 const path='/me/person',justClaimed='eucaif.claimed'
 const prompts=[
-  ['note','Working on next',400,'Fast calorimeter simulation'],
   ['looking_for','Wants to learn',200,'How to quantify uncertainty'],
   ['offers','Can help with',200,'Training graph neural networks']
 ]
@@ -43,21 +43,19 @@ function edit(me){
     control.name=key;control.value=me[key]||''
     return field(label,control)
   })
-  const links=Array.from({length:3},(_,i)=>el('input',{type:'url',pattern:'https://.+',placeholder:'https://',value:me.links[i]||'','aria-label':'Link '+(i+1)}))
+  const links=Array.from({length:3},(_,i)=>el('input',{type:'url',pattern:'https://.+',placeholder:'https://',value:me.links?.[i]||'','aria-label':'Link '+(i+1)}))
   const details=h('details',h('summary','Edit my profile'),form(async()=>{
     const values=Object.fromEntries(controls.map(l=>[l.lastChild.name,l.lastChild.value.trim()]))
     await api(path,'PUT',{...values,links:links.map(l=>l.value.trim()).filter(Boolean),hidden_papers:me.hidden_papers})
     location.reload()
   },controls,h('p','Public links'),links,submit('Save changes')),
   removeProfile())
-  details.open=sessionStorage.getItem(justClaimed)!==null
-  sessionStorage.removeItem(justClaimed)
   return details
 }
 export async function claim(id){
   await api(path+'/claim','POST')
-  sessionStorage.setItem(justClaimed,'')
-  history.replaceState(null,'','#/person/'+encodeURIComponent(id))
+  sessionStorage.setItem(justClaimed,id)
+  history.replaceState({sheet:'full'},'','#/'+(location.hash.startsWith('#/people')?'people':'person')+'/'+encodeURIComponent(id))
   location.reload()
 }
 function removeProfile(){
@@ -83,8 +81,13 @@ export function person(a,p,filter){
   const root=box('profile',h('h1',p.name),p.aff&&h('p',p.aff),
     box('links',source(inspire,'INSPIRE'),p.orcid&&source('https://orcid.org/'+p.orcid,'ORCID'),add('person:'+p.id)))
   if(p.claimed){
+    for(const url of p.links||[]) root.append(box('links',source(url,url)))
+    if(own||p.entries?.length) root.append(entries(a,p))
+    if(own&&sessionStorage.getItem(justClaimed)===p.id){
+      sessionStorage.removeItem(justClaimed)
+      queueMicrotask(()=>root.querySelector('.compose textarea')?.focus())
+    }
     for(const [key,label] of prompts) if(p[key]) root.append(section(label,el('p',{className:'words'},p[key])))
-    for(const url of p.links||[]) root.append(h('p',source(url,url)))
     if(own) root.append(edit(me))
   }else if(own) root.append(action('Claim your profile',()=>claim(p.id),'primary'))
   if(p.topics?.length) root.append(el('ul',{className:'topics','aria-label':'Topics'},p.topics.slice(0,4).map(t=>h('li',t))))
@@ -122,8 +125,8 @@ export function person(a,p,filter){
   function hide(w){
     return action('Hide paper',async()=>{
       if(!confirm('Hide this paper from your profile?')) return
-      const {note,looking_for,offers,links,hidden_papers}=me
-      await api(path,'PUT',{note,looking_for,offers,links,hidden_papers:[...hidden_papers,w.id]})
+      const {looking_for,offers,links,hidden_papers=[]}=me
+      await api(path,'PUT',{looking_for,offers,links,hidden_papers:[...hidden_papers,w.id]})
       location.reload()
     })
   }

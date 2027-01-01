@@ -13,27 +13,28 @@
 </head>
 <body>
 <canvas id="cloud" aria-hidden="true"></canvas>
-<canvas id="overlay" aria-label="Research map. Use search for a list of people, papers and questions."></canvas>
+<canvas id="overlay" aria-label="Research map. Search or use the people links to explore."></canvas>
 <header><a href="#/" id="brand">EuCAIF <span>map</span></a></header>
 <main hidden>
   <div id="search">
-    <input type="search" autocomplete="off" maxlength="2000" aria-label="Find a person, paper or question" placeholder="Find a person, paper or question" aria-controls="results">
+    <input type="search" autocomplete="off" maxlength="2000" aria-label="Find a person or a topic" placeholder="Find a person or a topic" aria-controls="results">
     <kbd>/</kbd>
     <div id="results" hidden></div>
   </div>
-  <div id="account"><nav id="navigation" aria-label="Main"><a href="#/people">People</a><a href="#/questions">Questions</a><a href="#/conference">Facts</a><a href="#/about">About</a></nav><div id="list"></div><div id="owner"></div></div>
+  <div id="account"><div id="mode" role="group" aria-label="Map view"><button id="papers-mode" aria-pressed="true">Papers</button><button id="people-mode" aria-pressed="false">People</button></div><a href="#/about">About</a><div id="list"></div><div id="owner"></div></div>
+  <div id="card" hidden></div>
   <footer>
+    <div id="map-legend" hidden><span>Co-authors</span><span>Suggestions</span><span>Acquaintances</span></div>
     <div id="counts"></div>
-    <div id="fact"></div>
     <button id="field-toggle" aria-expanded="false" aria-controls="fields">Fields</button>
     <div id="fields"></div>
+    <button id="pause">Pause</button>
   </footer>
-  <div id="map-legend" class="quiet" hidden>solid: co-authors, dashed: people to talk to</div>
-  <div id="motion"><canvas id="axes" aria-hidden="true"></canvas><button id="pause">Pause</button></div>
   <aside hidden>
     <nav><button id="handle" aria-label="Resize inspector"></button><button id="close">Close</button></nav>
     <div id="content" tabindex="-1"></div>
   </aside>
+  <ul id="people-links" class="sr" aria-label="All people"></ul>
 </main>
 <div id="gate" role="status">Loading…</div>
 </body>

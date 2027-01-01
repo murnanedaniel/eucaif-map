@@ -1,6 +1,7 @@
-import {h,box,el,api,button,empty,source,section,route,qlink,papers,fieldName,linkedAuthors,paperMeta} from './ui.js'
+import config from './config.js'
+import {h,box,api,button,empty,source,section,route,papers,fieldName,linkedAuthors,paperMeta} from './ui.js'
 
-import {add,compare} from './library.js'
+import {add,compare,signOut} from './library.js'
 
 let pinned
 const terms=s=>s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)||[]
@@ -40,25 +41,20 @@ export async function paper(a,w){
   update()
   return box('',h('h1',w.t),box('meta',w.y,' · ',fieldName(a,w.f),' · ',w.k),
     h('p',linkedAuthors(a,w,authors)),d.affiliation&&empty(d.affiliation),sources(d.links),pin,abstract(d.abstract),
-    w.q?.length?section('Questions',w.q.map(id=>h('p',qlink(a.question[id])))):'',
     w.near.length?section('Nearest papers',papers(a,w.near)):'')
 }
 
-export function limits(a){
+function limits(a){
   return a.meta.caveats.length?section('Limits',a.meta.caveats.map(s=>h('p',s))):''
 }
-export function fact(a,f,filter,heading=true){
-  const chart=box('chart'),max=Math.max(1,...f.bars.map(b=>b.n))
-  const table=el('table',{className:'sr'},h('caption','Linked works'),h('tr',h('th','Group'),h('th','Count')))
-  f.bars.forEach(({label,n,of},i)=>{
-    const bar=el('span'),count=of==null?String(n):n+' of '+of
-    bar.style.width=100*n/max+'%'
-    const b=button([h('span',label),box('track',bar),h('span',count)],()=>filter.bar(i))
-    b.setAttribute('aria-pressed',filter.state.bar===i)
-    chart.append(b)
-    table.append(h('tr',h('th',label),h('td',count)))
-  })
-  return box('',heading&&h('h1',f.text),h('p',f.detail),f.bars.length?[chart,table]:'',
-    filter.state.bar!=null&&button('Clear filter',()=>filter.bar(null)),
-    filter.indices.length?section('Linked works · '+filter.indices.length,papers(a,filter.indices)):empty('No linked works in this selection.'),limits(a))
+
+export function about(a){
+  const c=a.meta.counts
+  return box('',h('h1','About this data'),
+    h('p',source('https://eucaif.org','EuCAIF'),' membership and ',source('https://inspirehep.net','INSPIRE'),' publication records.'),
+    h('p',c.papers+' total works: '+c.history+' publication records and '+c.conference+' conference works, with '+c.labelled+' labelled works. These sets overlap; their counts should not be added together.'),
+    h('p','Positions show a 3D projection of title and abstract similarity. Nearest papers use the original embeddings.'),
+    limits(a),section('Storage',
+      h('p','Profile edits are public. Your sign-in session and My list stay in this browser.'),
+      config.supabaseUrl&&signOut()))
 }

@@ -105,9 +105,9 @@ export function person(a,p,filter){
   root.append(h('details',h('summary','Report a mistake'),own?
     empty('Claim your profile, then use Hide paper under Publications to remove an incorrect match.'):
     source(inspire,p.recid?'Check the source record on INSPIRE':'Find this author on INSPIRE')))
-  const list=box(''),search=el('input',{type:'search',placeholder:'Filter publications','aria-label':'Filter publications'})
+  const list=box('')
   function draw(all=false){
-    const matches=filter.indices.filter(i=>a.papers[i].t.toLowerCase().includes(search.value.trim().toLowerCase()))
+    const matches=filter.indices.slice()
     matches.sort((i,j)=>a.papers[j].y-a.papers[i].y)
     const hide=w=>action('Hide paper',async()=>{
       if(!confirm('Hide this paper from your profile?')) return
@@ -119,16 +119,15 @@ export function person(a,p,filter){
     list.replaceChildren(empty(matches.length+(matches.length===1?' publication':' publications')),rows)
     if(!all&&matches.length>10) list.append(button('Show all',()=>draw(true)))
   }
-  search.oninput=()=>draw()
   if(own) root.append(...connections(a,p))
   if(p.papers.length){
     draw()
-    const publications=section('Publications',search,list)
+    const publications=section('Publications',list)
     publications.id='publications'
     root.append(publications)
   }
   if(p.coauthors.length) root.append(section('Co-authors in EuCAIF',empty('Solid on the map.'),p.coauthors.map(c=>
-    h('details',h('summary',a.person[c.id].name,' · ',c.n),plink(a.person[c.id]),papers(a,c.papers)))))
+    h('details',h('summary',a.person[c.id].name,' · ',c.n),plink(a.person[c.id],a.view),papers(a,c.papers)))))
   if(!own) root.append(...connections(a,p))
   return root
 }

@@ -1,21 +1,23 @@
-import {h,box,el,button,action,link,route,plink,qlink,field,area,empty,byline,paperMeta} from './ui.js'
+import {h,box,el,button,action,link,route,plink,field,area,empty,byline,paperMeta} from './ui.js'
 import {logout} from './auth.js'
 
 export {author,byline} from './ui.js'
 
 const key='eucaif.list'
 function read(){
-  try{return JSON.parse(localStorage.getItem(key))||{items:[],draft:''}}
+  try{
+    const list=JSON.parse(localStorage.getItem(key))
+    return {items:list.items.filter(id=>!id.startsWith('question:')),draft:list.draft||''}
+  }
   catch{return {items:[],draft:''}}
 }
 function save(list){
-  if(list.items.length) list.started=true
   localStorage.setItem(key,JSON.stringify(list))
   updateList()
 }
 export function updateList(){
-  const {items,draft,started}=read(),n=items.length+Number(!!draft.trim())
-  document.querySelector('#list').replaceChildren(...(n||started?[link('#/list',n?'My list · '+n:'My list')]:[]))
+  const {items,draft}=read(),n=items.length+Number(!!draft.trim())
+  document.querySelector('#list').replaceChildren(...(n?[link('#/list','My list · '+n)]:[]))
 }
 export function add(...ids){
   return listButton('Add to list',ids)
@@ -40,14 +42,14 @@ export function citation(w){
     record&&'https://inspirehep.net/literature/'+record[1]].filter(Boolean).join('\n')
 }
 export function library(a){
-  const root=box(''),draft=area('What would you like to ask?',4000,false)
+  const root=box(''),draft=area('Notes for your list',4000,false)
   draft.value=read().draft
   draft.oninput=()=>save({...read(),draft:draft.value})
   const works=new Map(a.papers.map(w=>[String(w.id),w]))
   function draw(){
     const lines=[],selected=new Set(),controls=box('links')
     const rows=read().items.map(key=>{
-      const [kind,id]=key.split(/:(.*)/),w=works.get(id),p=a.person[id],q=a.question[id]
+      const [kind,id]=key.split(/:(.*)/),w=works.get(id),p=a.person[id]
       let label,check
       if(kind==='paper'&&w){
         label=[route('paper',w.i,w.t),paperMeta(a,w)]
@@ -60,15 +62,13 @@ export function library(a){
         }})
       }else if(kind==='person'&&p){
         label=plink(p);lines.push([p.name,p.aff].filter(Boolean).join(' · '))
-      }else if(kind==='question'&&q){
-        label=qlink(q);lines.push([q.title,q.url].filter(Boolean).join('\n'))
       }
       return h('article',check,label||'Unavailable',box('links',button('Remove',()=>{
-        const list=read();list.started=true;list.items=list.items.filter(x=>x!==key);save(list);draw()
+        const list=read();list.items=list.items.filter(x=>x!==key);save(list);draw()
       })))
     })
     root.replaceChildren(h('h1','My list'),empty('Saved only in this browser. Select two papers to compare abstracts.'),
-      ...rows,controls,field('Draft question',draft),action('Copy as text',async()=>{
+      ...rows,controls,field('Notes',draft),action('Copy as text',async()=>{
         await navigator.clipboard.writeText([...lines,draft.value.trim()].filter(Boolean).join('\n\n'))
         return 'Copied'
       },'primary'))

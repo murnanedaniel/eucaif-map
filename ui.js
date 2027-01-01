@@ -77,8 +77,7 @@ export function action(label,fn,cls='') {
 }
 export const empty = text => box('quiet',text)
 export const route=(kind,id,label)=>link('#/'+kind+'/'+encodeURIComponent(id),label)
-export const qlink=q=>route('question',q.id,q.title)
-export const plink=p=>route('person',p.id,p.name)
+export const plink=(p,view,label=p.name)=>route(view==='people'?'people':'person',p.id,label)
 export const section=(title,...content)=>h('section',h('h2',title),content)
 export const fieldName=(a,f)=>el('span',{className:'f'+f},a.fields[f].label)
 export function paged(rows,render,n=50){
@@ -123,14 +122,14 @@ export function linkedAuthors(a,w,names=w.a){
   const result=byline(w,names,name=>{
     const id=match(name)
     if(id) shown.add(id)
-    return id?route('person',id,author(name)):author(name)
+    return id?plink(a.person[id],a.view,author(name)):author(name)
   })
   // Scene rows contain only the first six authors; remaining fellows belong
   // to the collapsed author list. Full paper records use the same cutoff.
   const hasMore=Math.max(w.n,names.length)>6
   for(const id of new Set(w.c)) if(hasMore&&!shown.has(id)&&a.person[id]){
     shown.add(id)
-    result.push(' · ',route('person',id,author(a.person[id].name)))
+    result.push(' · ',plink(a.person[id],a.view,author(a.person[id].name)))
   }
   return result
 }

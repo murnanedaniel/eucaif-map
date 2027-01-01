@@ -1,3 +1,4 @@
+import {relax,inField} from './people.js'
 import {framing,viewport} from './framing.js'
 
 // Rows of an orthonormal camera basis. Alternating the two screen axes
@@ -30,9 +31,10 @@ function painter(canvas,points,colours){
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:false})
   if(!gl){
     const ctx=canvas.getContext('2d')
-    return dpr=>{
+    return (dpr,clear)=>{
       ctx.setTransform(dpr,0,0,dpr,0,0)
       ctx.clearRect(0,0,canvas.width,canvas.height)
+      if(clear) return
       for(const o of points){
         ctx.fillStyle=colours[o.f]
         ctx.globalAlpha=o.alpha
@@ -72,7 +74,9 @@ function painter(canvas,points,colours){
   gl.enable(gl.BLEND)
   gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
   const data=new Float32Array(points.length*7),palette=colours.map(rgb)
-  return dpr=>{
+  return (dpr,clear)=>{
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    if(clear) return
     const sx=2*dpr/canvas.width,sy=2*dpr/canvas.height
     let j=0
     for(const o of points){
@@ -83,7 +87,6 @@ function painter(canvas,points,colours){
       data[j++]=c[0];data[j++]=c[1];data[j++]=c[2];data[j++]=o.alpha
     }
     gl.viewport(0,0,canvas.width,canvas.height)
-    gl.clear(gl.COLOR_BUFFER_BIT)
     gl.bufferData(gl.ARRAY_BUFFER,data,gl.STREAM_DRAW)
     gl.drawArrays(gl.POINTS,0,points.length)
   }
@@ -91,13 +94,30 @@ function painter(canvas,points,colours){
 
 export function scene(a,go,backdrop=false){
   const $=s=>document.querySelector(s)
-  const canvas=$('#cloud'),overlay=$('#overlay'),ctx=overlay.getContext('2d'),axes=$('#axes')
+  const canvas=$('#cloud'),overlay=$('#overlay'),ctx=overlay.getContext('2d'),card=$('#card')
   const css=getComputedStyle(document.documentElement),colour=k=>css.getPropertyValue('--'+k).trim()
   const ink=colour('bg'),text=colour('text'),strong=colour('strong'),quiet=colour('secondary')
   const points=a.papers.map(w=>({p:w.p,f:w.f,i:w.i,title:w.t}))
-  const people=a.people.filter(p=>p.pos).map(p=>({p:p.pos,id:p.id,title:p.name}))
+  const palette=backdrop?[quiet]:a.fields.map((_,i)=>colour('f'+i))
+  const people=a.people.filter(p=>p.pos).map(person=>({person,p:person.pos,id:person.id,title:person.name,
+    neighbours:new Set(),colour:palette[person.main?.[0]]||quiet}))
+  const relaxed=relax(people.map(o=>o.p))
+  const byId=new Map(),edges=[]
+  people.forEach((o,i)=>{o.end={p:relaxed[i]};byId.set(o.id,o)})
+  // Community white papers would join everybody to everybody. Count papers with at most five of us.
+  const joint=new Map()
+  for(const w of a.papers) if(w.c?.length>1&&w.c.length<6) for(const x of w.c) for(const y of w.c)
+    if(x<y) joint.set(x+'|'+y,(joint.get(x+'|'+y)||0)+1)
+  for(const [key,n] of joint){
+    const [one,other]=key.split('|').map(id=>byId.get(id))
+    if(!one||!other) continue
+    one.neighbours.add(other);other.neighbours.add(one)
+    edges.push({a:one,b:other,alpha:.22+Math.min(.3,.07*Math.log2(n))})
+  }
+  const ranked=people.slice().sort((a,b)=>(b.person.papers?.length||0)-(a.person.papers?.length||0))
   const regions=a.regions.map(r=>({p:r.p,title:r.label,region:true,n:r.n}))
-  const paint=painter(canvas,points,backdrop?[quiet]:a.fields.map((_,i)=>colour('f'+i)))
+  const paint=painter(canvas,points,palette)
+  let peopleView=false,mix=0,over=false,matches,field,keyboard
   const reduced=matchMedia('(prefers-reduced-motion: reduce)'),mobile=matchMedia('(max-width: 760px)')
   let cam={m:identity(),t:0,x:0,y:0,z:1,paused:reduced.matches}
   cam.t=advance(cam.m,0,reduced.matches?1:2/3)
@@ -113,8 +133,8 @@ export function scene(a,go,backdrop=false){
   let room,fit=[]
   function resize(){
     width=innerWidth;height=backdrop&&mobile.matches?180:innerHeight;dpr=Math.min(devicePixelRatio,2)
-    for(const c of [canvas,overlay,axes]){
-      const w=(c===axes?76:width)*dpr,h=(c===axes?70:height)*dpr
+    for(const c of [canvas,overlay]){
+      const w=width*dpr,h=height*dpr
       if(c.width!==Math.floor(w)) c.width=w
       if(c.height!==Math.floor(h)) c.height=h
     }
@@ -126,37 +146,57 @@ export function scene(a,go,backdrop=false){
       Object.assign(cam,framing(fit,cam.m,scale,width,height,next))
     }
     room=next
-    obstacles=['header','#search','#account','footer','#motion','aside'].map(s=>$(s).getBoundingClientRect())
+    obstacles=['header','#search input','#account','footer','#pause','#mode','aside'].map(s=>$(s).getBoundingClientRect())
       .filter(r=>r.width).map(r=>[r.left,r.top,r.right,r.bottom])
     dirty=true
   }
   const observer=new ResizeObserver(resize)
-  for(const s of ['body','footer','aside','#account']) observer.observe($(s))
+  for(const s of ['body','footer','aside','#account','#mode']) observer.observe($(s))
   resize()
-  document.fonts?.ready.then(()=>{dirty=true})
+  function measure(){
+    for(const o of [...people,...regions]){
+      o.font=o.region?'500 15px "IBM Plex Sans",sans-serif':'500 13px "IBM Plex Sans",sans-serif'
+      ctx.font=o.font
+      o.w=ctx.measureText(o.title).width
+    }
+    dirty=true
+  }
+  measure()
+  document.fonts?.ready.then(measure)
   function project(o){
-    const m=cam.m,[x,y,z]=o.p,d=z*growth,k=scale*cam.z
+    const m=cam.m,k=scale*cam.z
+    let x=o.p[0],y=o.p[1],z=o.p[2]
+    if(o.end){
+      const p=o.end.p
+      x+=mix*(p[0]-x);y+=mix*(p[1]-y);z+=mix*(p[2]-z)
+    }
+    const d=z*growth
     o.x=width*(backdrop&&!mobile.matches ? .64 : .5)+cam.x+k*(m[0]*x+m[1]*y+m[2]*d)
     o.y=height*.48+cam.y-k*(m[3]*x+m[4]*y+m[5]*d)
     o.depth=m[6]*x+m[7]*y+m[8]*d
   }
-  function drawAxes(){
-    const c=axes.getContext('2d')
-    c.setTransform(dpr,0,0,dpr,0,0)
-    c.clearRect(0,0,76,70)
-    c.font='12px "IBM Plex Mono",monospace'
-    for(let i=0;i<3;i++){
-      const x=cam.m[i],y=-cam.m[i+3]
-      c.strokeStyle=c.fillStyle=cam.m[i+6]<-.1?quiet:text
-      c.beginPath();c.moveTo(38,35);c.lineTo(38+21*x,35+21*y);c.stroke()
-      c.fillText('xyz'[i],34+29*x,39+29*y)
+  const solid=[],dashed=[3,5],dotted=[1,4],offsets=[0,-20,20,-38,38]
+  let used=0,boxCount=0
+  const taken=[]
+  function reserve(l,t,r,b){
+    const rect=taken[used]??={}
+    rect.l=l;rect.t=t;rect.r=r;rect.b=b;used++
+  }
+  function free(x,y,w,pad){
+    for(let i=0;i<used;i++){
+      const b=taken[i]
+      if(x<b.r+pad&&x+w>b.l-pad&&y<b.b+10+pad&&y>b.t-10-pad) return false
     }
+    return true
   }
   function drawOverlay(){
     ctx.clearRect(0,0,width,height)
-    drawAxes()
-    const taken=obstacles.slice(),next=new Set()
-    boxes=[]
+    used=boxCount=0
+    for(const rect of obstacles) reserve(...rect)
+    const next=new Set(),active=keyboard||hover
+    ctx.textBaseline='middle'
+    ctx.lineJoin='round'
+    for(const r of regions) project(r)
     function ring(o,r,alpha){
       ctx.globalAlpha=alpha
       ctx.beginPath();ctx.arc(o.x,o.y,r,0,2*Math.PI)
@@ -165,45 +205,88 @@ export function scene(a,go,backdrop=false){
       ctx.globalAlpha=1
     }
     for(const p of people) project(p)
-    if(links) for(const [id,shared] of links){
-      const p=people.find(o=>o.id===id)
-      if(!p||!focus) continue
-      ctx.beginPath();ctx.moveTo(focus.x,focus.y);ctx.lineTo(p.x,p.y)
-      ctx.setLineDash(shared?[]:[3,5]);ctx.lineWidth=shared?1:1.4
-      ctx.strokeStyle=shared?quiet:strong;ctx.globalAlpha=shared ? .55 : .9
-      if(id===endpoint){ctx.globalAlpha=1;ctx.strokeStyle=strong;ctx.lineWidth=2.5}
+    function line(a,b,style,alpha,width,colour){
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)
+      ctx.setLineDash(style);ctx.lineWidth=width;ctx.strokeStyle=colour;ctx.globalAlpha=alpha
       ctx.stroke()
     }
-    ctx.setLineDash([]);ctx.globalAlpha=1
-    for(const p of people){
-      p.dim=members&&!members.has(p.id)&&p!==focus
-      ring(p,p.id===endpoint?7:5,p.dim ? .22 : 1)
-      if(!p.dim) taken.push([p.x-6,p.y-6,p.x+6,p.y+6])
+    for(const o of people){
+      const neighbour=active&&(active===o||active.neighbours?.has(o))
+      o.match=matches?.has(o.id)
+      o.filtered=peopleView&&!inField(o.person,field)
+      if(!peopleView) o.dim=members&&!members.has(o.id)&&o!==focus
+      else if(o.filtered) o.dim=true
+      else if(matches) o.dim=!o.match&&!neighbour
+      else if(active) o.dim=!neighbour
+      else o.dim=focus&&o!==focus&&!links?.has(o.id)
     }
-    if(bright) for(const i of bright) ring(points[i],7,1)
-    if(focus) ring(focus,8,1)
-    if(hover && hover!==focus) ring(hover,7,1)
-    ctx.textBaseline='middle'
-    ctx.lineJoin='round'
-    function label(o){
-      if(!o || next.has(o)||o.x<0||o.x>width||o.y<0||o.y>height) return false
-      ctx.font=o.region?'500 15px "IBM Plex Sans",sans-serif':'500 13px "IBM Plex Sans",sans-serif'
-      const w=ctx.measureText(o.title).width
-      const candidates=o.region?[0,-20,20,-38,38].map(dy=>[clamp(o.x-w/2,10,width-w-10),o.y+dy]):
-        [[o.x+12,o.y],[o.x-w-12,o.y]]
-      for(const [x,y] of candidates){
-        const pad=previous.has(o)?2:5
-        if(x<8||x+w>width-8||y<14||y>height-14) continue
-        if(taken.some(([l,t,r,b])=>x<r+pad&&x+w>l-pad&&y<b+10+pad&&y>t-10-pad)) continue
-        taken.push([x,y-10,x+w,y+10])
+    if(peopleView&&(!focus||active)) for(const e of edges){
+      const lit=active===e.a||active===e.b
+      line(e.a,e.b,solid,mix*(lit ? .8 : e.a.dim||e.b.dim ? .045 : e.alpha),lit?1.6:1,text)
+    }
+    if(links&&focus) for(const [id,shared] of links){
+      const p=byId.get(id)
+      if(!p) continue
+      const highlight=id===endpoint||p===active
+      line(focus,p,shared==='known'?dotted:shared?solid:dashed,
+        highlight?1:peopleView&&active&&active!==focus ? .16 : shared===true ? .55 : .9,
+        highlight?2.5:shared===true?1:1.5,highlight||shared!==true?strong:quiet)
+    }
+    ctx.setLineDash(solid);ctx.globalAlpha=1
+    for(const p of people){
+      const radius=5+mix*(mobile.matches?2:1)+(p.id===endpoint?2:0)
+      if(mix){
+        ctx.beginPath();ctx.arc(p.x,p.y,radius,0,2*Math.PI)
+        ctx.globalAlpha=mix*(p.dim ? .22 : 1)
+        ctx.fillStyle=p.filtered?ink:p.colour;ctx.fill()
+        ctx.strokeStyle=p.filtered?p.colour:ink;ctx.lineWidth=1.2;ctx.stroke()
+        ctx.globalAlpha=1
+      }
+      if(mix<1) ring(p,radius,(1-mix)*(p.dim ? .22 : 1))
+      if(!p.dim) reserve(p.x-radius,p.y-radius,p.x+radius,p.y+radius)
+    }
+    if(!peopleView&&bright) for(const i of bright) ring(points[i],7,1)
+    if(focus) ring(focus,9,1)
+    if(active&&active!==focus) ring(active,9,1)
+    function label(o,force=false){
+      if(!o||next.has(o)||o.x<0||o.x>width||o.y<0||o.y>height) return false
+      ctx.font=o.font
+      const w=o.w,pad=previous.has(o)?2:4
+      const count=o.region?5:force?12:peopleView?4:2
+      for(let i=0;i<count+(force?1:0);i++){
+        const fallback=i===count
+        let x=i===0?o.x+12:i===1?o.x-w-12:o.x-w/2
+        let y=o.y
+        if(o.region){x=clamp(o.x-w/2,10,width-w-10);y+=offsets[i]}
+        else if(i>=2){
+          y+=(i%2?-1:1)*(21+Math.floor((i-2)/2)*12)
+          if(force) x=clamp(x,8,room.right-w)
+        }
+        if(fallback){
+          x=clamp(o.x+12,8,room.right-w);y=clamp(o.y,room.top,room.bottom)
+        }else if(x<8||x+w>width-8||y<14||y>height-14||!free(x,y,w,pad)) continue
+        reserve(x,y-10,x+w,y+10)
         next.add(o)
         ctx.lineWidth=4;ctx.strokeStyle=ink;ctx.strokeText(o.title,x,y)
         ctx.fillStyle=o.region?quiet:o===focus?strong:text
         ctx.fillText(o.title,x,y)
-        if(!o.region) boxes.push({x,y,w,o})
+        if(!o.region){
+          const box=boxes[boxCount]??={}
+          box.x=x;box.y=y;box.w=w;box.o=o;boxCount++
+        }
         return true
       }
       return false
+    }
+    if(peopleView){
+      label(active,true);label(focus,true)
+      for(const o of ranked) if(o.match) label(o)
+      for(const o of ranked) if(!o.dim) label(o)
+      ctx.globalAlpha=.55*mix
+      for(const r of regions) label(r)
+      ctx.globalAlpha=1
+      previous=next
+      return
     }
     if(focus?.id&&focus!==hover) label(focus)
     if(hover&&(!hover.id||!label(hover))){
@@ -214,16 +297,15 @@ export function scene(a,go,backdrop=false){
         lines[lines.length-1]+=word+' '
       }
       const w=Math.min(limit,Math.max(...lines.map(s=>ctx.measureText(s).width)))
-      const edge=$('aside').hidden?width:$('aside').getBoundingClientRect().left
+      const edge=room.right
       const x=clamp(hover.x+14,12,(edge||width)-w-12)
       const y=clamp(hover.y-20*lines.length-12,12,height-lines.length*20-12)
-      taken.push([x-6,y-4,x+w+6,y+20*lines.length+4])
+      reserve(x-6,y-4,x+w+6,y+20*lines.length+4)
       ctx.fillStyle=ink;ctx.fillRect(x-6,y-4,w+12,20*lines.length+8)
       ctx.fillStyle=strong;lines.forEach((s,i)=>ctx.fillText(s,x,y+i*20+10,limit))
       next.add(hover)
     }
     const priority=o=>o.depth+(previous.has(o) ? .55 : 0)
-    for(const r of regions) project(r)
     function place(items,n){
       for(const o of items.sort((a,b)=>priority(b)-priority(a))) if(label(o)&&!--n) break
     }
@@ -244,27 +326,33 @@ export function scene(a,go,backdrop=false){
   }
   function frame(now){
     const dt=clamp(now-last,0,80);last=now
-    const depth=reduced.matches||related?1:clamp((now-start)/1200,0,1)
+    const goal=peopleView?1:0,oldMix=mix
+    if(goal!==mix){
+      mix=reduced.matches?goal:clamp(mix+(peopleView?1:-1)*dt/500,0,1)
+      dirty=true
+    }
+    const depth=reduced.matches||related||mix?1:clamp((now-start)/1200,0,1)
     growth=depth*(2-depth)
-    if(!cam.paused&&!busy&&!related&&!pointers.size&&now>pausedUntil){
-      cam.t=advance(cam.m,cam.t,dt/(cam.t<firstEnd?15000:30000))
+    if(!cam.paused&&!(peopleView&&(over||keyboard))&&!busy&&!related&&!pointers.size&&now>pausedUntil){
+      cam.t=advance(cam.m,cam.t,dt/(peopleView?75000:cam.t<firstEnd?15000:30000))
       dirty=true
     }
     if(anim){
-      const u=Math.min(1,(now-anim.start)/600),k=u*u*(3-2*u)
+      const u=clamp((now-anim.start)/500,0,1),k=u*u*(3-2*u)
       cam.x=anim.x+k*(anim.toX-anim.x);cam.y=anim.y+k*(anim.toY-anim.y);cam.z=anim.z+k*(anim.toZ-anim.z)
       if(u===1) anim=null
       dirty=true
     }
     if(dirty||depth<1){
-      for(const o of points){
+      if(mix<1) for(const o of points){
         project(o)
         const z=clamp(o.depth,-1,1)*depth*(2-depth)
         const lit=bright?.has(o.i),selected=related&&!o.dim
         o.r=lit?10:selected?6:(2.9+1.35*z)*Math.min(1.7,cam.z**.3)
-        o.alpha=lit||selected?1:o.dim ? .22 : .74+.26*z
+        o.r*=1-mix
+        o.alpha=(1-mix)*(lit||selected?1:o.dim ? .22 : .74+.26*z)
       }
-      paint(dpr)
+      if(mix<1||oldMix<1) paint(dpr,mix===1)
       if(!backdrop) drawOverlay()
       dirty=depth<1
     }
@@ -272,21 +360,52 @@ export function scene(a,go,backdrop=false){
   }
   requestAnimationFrame(frame)
   reduced.addEventListener?.('change',()=>{
-    if(reduced.matches){cam.paused=true;dirty=true;if(!backdrop) pause()}
+    if(reduced.matches){
+      cam.paused=true;dirty=true
+      if(anim) Object.assign(cam,{x:anim.toX,y:anim.toY,z:anim.toZ})
+      anim=null
+      if(!backdrop) pause()
+    }
   })
   if(backdrop) return
   function pick(x,y,touch){
-    for(const b of boxes) if(x>=b.x&&x<=b.x+b.w&&Math.abs(y-b.y)<10) return b.o
-    let best,d=touch?22:9
-    for(const group of [people,points]){
-      for(const o of group){
-        if(o.dim) continue
-        const dist=Math.hypot(o.x-x,o.y-y)
-        if(dist<d){best=o;d=dist}
-      }
-      if(best) return best
-      d=touch?16:5
+    let best,d=touch?22:peopleView?12:9
+    for(const o of people){
+      if(o.filtered||(!peopleView&&o.dim)) continue
+      const dist=Math.hypot(o.x-x,o.y-y)
+      if(dist<=d){best=o;d=dist}
     }
+    if(best) return best
+    for(let i=0;i<boxCount;i++){
+      const b=boxes[i]
+      if(x>=b.x&&x<=b.x+b.w&&Math.abs(y-b.y)<10) return b.o
+    }
+    if(peopleView) return
+    d=touch?16:5
+    for(const o of points){
+      if(o.dim) continue
+      const dist=Math.hypot(o.x-x,o.y-y)
+      if(dist<d){best=o;d=dist}
+    }
+    return best
+  }
+  let shown
+  function showCard(o,x=o?.x,y=o?.y){
+    dirty=true
+    card.hidden=!peopleView||!o
+    if(card.hidden) return
+    if(shown!==o){
+      const {name,aff,topics}=o.person
+      card.replaceChildren()
+      for(const value of [name,aff,topics?.slice(0,3).join(' · ')]) if(value){
+        const line=document.createElement('div')
+        line.textContent=value;card.append(line)
+      }
+      shown=o
+    }
+    const w=Math.min(264,width-24)
+    card.style.left=clamp(x+16+w>room.right?x-w-16:x+16,12,width-w-12)+'px'
+    card.style.top=clamp(y-16,12,Math.max(12,room.bottom-140))+'px'
   }
   window.addEventListener('pointerdown',()=>{pausedUntil=Infinity})
   for(const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,()=>{
@@ -294,7 +413,7 @@ export function scene(a,go,backdrop=false){
   })
   function interrupt(){
     pausedUntil=performance.now()+12000
-    anim=null;dirty=true;hover=null
+    anim=null;hover=null;showCard()
   }
   function zoom(x,y,ratio){
     interrupt()
@@ -311,11 +430,12 @@ export function scene(a,go,backdrop=false){
     pointers.set(e.pointerId,e);dragged=pointers.size>1
     interrupt()
   }
+  overlay.onpointerenter=e=>{over=e.pointerType==='mouse'}
   overlay.onpointermove=e=>{
     const x=e.clientX,y=e.clientY,old=pointers.get(e.pointerId)
     if(!old){
       if(e.pointerType==='mouse'){
-        hover=pick(x,y,false);dirty=true
+        over=true;hover=pick(x,y,false);showCard(hover,x,y)
         overlay.style.cursor=hover?'pointer':'grab'
       }
       return
@@ -331,11 +451,12 @@ export function scene(a,go,backdrop=false){
     else {turn(cam.m,0,dx*.005);turn(cam.m,3,-dy*.005)}
     pointers.set(e.pointerId,e);dirty=true
   }
-  overlay.onpointerleave=()=>{hover=null;dirty=true}
+  overlay.onpointerleave=()=>{over=false;hover=null;showCard(keyboard)}
   overlay.onpointerup=overlay.onpointercancel=e=>{
     pointers.delete(e.pointerId);interrupt()
     if(dragged||e.type==='pointercancel') return
     const x=e.clientX,y=e.clientY,o=pressed
+    if(peopleView&&o) return go('people',o.id)
     if(tap&&Math.hypot(x-tap.x,y-tap.y)<20){
       clearTimeout(tap.timer);tap=null;zoom(x,y,1.8)
     }else{
@@ -349,6 +470,14 @@ export function scene(a,go,backdrop=false){
   $('#pause').onclick=()=>{cam.paused=!cam.paused;pausedUntil=0;pause()}
   pause()
   return {
+    matches(ids){
+      matches=ids&&new Set(ids)
+      dirty=true
+    },
+    preview(id){
+      keyboard=byId.get(id)
+      showCard(keyboard)
+    },
     busy(value){
       if(busy&&!value) pausedUntil=0
       busy=value
@@ -356,13 +485,24 @@ export function scene(a,go,backdrop=false){
     highlight(id,indices){
       endpoint=id;bright=indices&&new Set(indices);dirty=true
     },
-    snapshot:()=>anim?{...structuredClone(cam),x:anim.toX,y:anim.toY,z:anim.toZ}:structuredClone(cam),
-    select(kind,id,indices,field,restore,ties){
+    snapshot(){
+      const saved={...cam,m:cam.m.slice(),width,height}
+      if(anim) Object.assign(saved,{x:anim.toX,y:anim.toY,z:anim.toZ})
+      return saved
+    },
+    select(kind,id,indices,scope,restore,ties,view){
+      field=scope
+      const entering=!peopleView&&view==='people'
+      peopleView=view==='people'
+      if(entering) pausedUntil=0
+      clearTimeout(tap?.timer);tap=null
+      keyboard=matches=null;showCard()
+
       fit=[]
       resize()
       related=indices&&new Set(indices)
       members=related||field!=null?new Set():null
-      focus=kind==='person'?people.find(o=>o.id===id):kind==='paper'?points[id]:null
+      focus=kind==='person'?byId.get(id):kind==='paper'?points[id]:null
       links=ties&&new Map(ties)
       hover=null;anim=null
       bright=endpoint=null
@@ -375,8 +515,13 @@ export function scene(a,go,backdrop=false){
         }
       }
       if(links) for(const [id] of links) members.add(id)
-      fit=targets.concat(people.filter(p=>p===focus||links?.has(p.id)))
-      if(restore){cam={...structuredClone(restore),paused:cam.paused};pause()}
+      fit=peopleView?people.filter(p=>!focus||p===focus||links?.has(p.id)).map(o=>o.end):targets.concat(people.filter(p=>p===focus||links?.has(p.id)))
+      if(restore){
+        cam={...structuredClone(restore),paused:cam.paused}
+        if(restore.width&&(width!==restore.width||height!==restore.height))
+          Object.assign(cam,framing(fit,cam.m,scale,width,height,room))
+        pause()
+      }
       else {
         const target=framing(fit,cam.m,scale,width,height,room)
         if(reduced.matches) Object.assign(cam,target)

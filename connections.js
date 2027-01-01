@@ -22,7 +22,7 @@ function pair(p,other,v,a,showTerms=true){
 }
 export function connection(p,u,a){
   const other=a?a.person[u.id]:u
-  const node=box('connection',h('strong',a?plink(other):other.name),
+  const node=box('connection',h('strong',a?plink(other,a.view):other.name),
     topic(u)&&h('p',topic(u)),other.aff&&empty(other.aff),u.pairs.map(v=>pair(p,other,v,a,!u.why)))
   if(a){
     const light=e=>{
@@ -54,7 +54,7 @@ export function connections(a,p){
     known.map(u=>row(u,u.known.join(' · ')))))
   if(p.far?.why){
     const {mine,theirs}=p.far,other=a.person[a.papers[theirs].c[0]]
-    if(other) out.push(section('From another field',plink(other),h('p',p.far.why),pair(p,other,{a:mine,b:theirs},a)))
+    if(other) out.push(section('From another field',plink(other,a.view),h('p',p.far.why),pair(p,other,{a:mine,b:theirs},a)))
   }
   return out
 }

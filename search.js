@@ -1,4 +1,5 @@
-import {api,h,button,qlink,plink,empty,box,section,papers,tokens,route,paperMeta} from './ui.js'
+import {inField} from './people.js'
+import {api,h,button,plink,empty,box,section,papers,tokens,route,paperMeta} from './ui.js'
 
 export function localPeople(people,text){
   const query=tokens(text)
@@ -15,7 +16,7 @@ export function localPeople(people,text){
 
 export function search(a,clearField,visibility=()=>{}){
   const root=document.querySelector('#search'),input=root.querySelector('input'),results=root.querySelector('#results')
-  let timer,version=0,ready,field
+  let timer,version=0,ready,field,peopleOnly=false
   function close(){
     results.hidden=true
     visibility(false)
@@ -23,6 +24,7 @@ export function search(a,clearField,visibility=()=>{}){
     clearTimeout(timer);version++
     ready=null
     a.highlight()
+    a.matches?.()
     if(root.contains(document.activeElement)) document.activeElement.blur()
   }
   function show(...items){
@@ -38,24 +40,34 @@ export function search(a,clearField,visibility=()=>{}){
     const v=++version,q=input.value.trim()
     if(!q){
       results.hidden=true
-      visibility(false)
+      a.matches?.()
+      visibility(peopleOnly&&document.activeElement===input)
       return
     }
     const label=a.fields[field]?.label
     const group=section(label?['People · '+label,' ',button('Clear',clearField)]:'People'),rows=new Map(),more=box('',empty('Searching…'))
     function add(p,attach=true){
-      const name=plink(p),row=h('article',h('strong',name),p.aff&&empty(p.aff))
+      const name=plink(p,peopleOnly?'people':'papers'),row=h('article',h('strong',name),p.aff&&empty(p.aff))
       row.className='search-person'
       rows.set(p.id,{row,name})
       if(attach) group.append(row)
     }
-    localPeople(a.people,q).filter(p=>field==null||p.papers.some(i=>a.papers[i].f===field)).slice(0,6).forEach(p=>add(p))
+    const eligible=p=>peopleOnly?inField(p,field):field==null||p.papers.some(i=>a.papers[i].f===field)
+    const local=localPeople(a.people,q).filter(eligible)
+    if(peopleOnly) a.matches(local.map(p=>p.id))
+    local.slice(0,6).forEach(p=>add(p))
     group.hidden=!label&&!rows.size
     show(group,more)
     timer=setTimeout(async()=>{
       try{
         const r=await api('/find?q='+encodeURIComponent(q)+(field==null?'':'&field='+field))
         if(v!==version) return
+        if(peopleOnly){
+          r.people=r.people.filter(hit=>eligible(a.person[hit.id]))
+          const ids=new Set(r.people.map(hit=>hit.id))
+          for(const p of local) if(!ids.has(p.id)) r.people.push({id:p.id,papers:[]})
+          a.matches(r.people.map(hit=>hit.id))
+        }
         group.hidden=!label&&!r.people.length
         group.replaceChildren(group.children[0])
         function renderHit(hit){
@@ -63,11 +75,11 @@ export function search(a,clearField,visibility=()=>{}){
           if(!p) return
           if(!rows.has(hit.id)) add(p,false)
           const {row,name}=rows.get(hit.id),w=a.papers[hit.papers[0]]
-          row.replaceChildren(h('strong',name),empty([p.aff,hit.n+(hit.n===1?' work':' works')+' on this'].filter(Boolean).join(' · ')))
+          if(hit.n!=null) row.replaceChildren(h('strong',name),empty([p.aff,hit.n+(hit.n===1?' work':' works')+' on this'].filter(Boolean).join(' · ')))
           group.append(row)
           if(w){
             name.topic={q,indices:hit.papers}
-            row.append(route('paper',w.i,w.t),paperMeta(a,w))
+            if(!peopleOnly) row.append(route('paper',w.i,w.t),paperMeta(a,w))
           }
         }
         r.people.slice(0,6).forEach(renderHit)
@@ -79,20 +91,21 @@ export function search(a,clearField,visibility=()=>{}){
           group.append(all)
         }
         const groups=[]
-        if(r.papers.length) groups.push(section('Papers',papers(a,r.papers)))
-        if(r.questions.length) groups.push(section('Questions',r.questions.map(id=>h('article',qlink(a.question[id])))))
+        if(!peopleOnly&&r.papers.length) groups.push(section('Papers',papers(a,r.papers)))
         if(!groups.length&&!r.people.length) groups.push(label?
           box('',empty('Nothing in '+label),button('Search all fields',clearField)):
           empty('Nobody here matches. Try a broader word.'))
         more.replaceChildren(...groups)
-        a.highlight(undefined,r.papers)
+        if(!peopleOnly) a.highlight(undefined,r.papers)
         ready={q,first:rows.get(r.people[0]?.id)?.name||more.querySelectorAll('a')[0]}
       }catch(e){if(v===version) more.replaceChildren(empty(e.message))}
     },220)
   }
   input.oninput=update
   input.onfocus=()=>{if(results.hidden) update()}
+  input.onblur=()=>{if(results.hidden) visibility(false)}
   root.onkeydown=e=>{
+    if(results.hidden) return
     const links=[...results.querySelectorAll('a,button')]
     if(e.key==='Enter'&&e.target===input&&ready?.q===input.value.trim()&&!e.isComposing) ready.first?.click()
     if(['ArrowDown','ArrowUp'].includes(e.key)){
@@ -106,7 +119,8 @@ export function search(a,clearField,visibility=()=>{}){
   const outside=node=>!root.contains(node)&&!node.closest('#fields,#field-toggle')
   document.addEventListener('pointerdown',e=>{if(outside(e.target)&&!results.hidden) close()})
   root.addEventListener('focusout',e=>{if(e.relatedTarget&&outside(e.relatedTarget)) close()})
-  function restore(value,scope){
+  function restore(value,scope,view){
+    peopleOnly=view==='people'
     field=scope
     if(value==null) return close()
     input.value=value
